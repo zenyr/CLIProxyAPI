@@ -42,6 +42,11 @@ const codexAlphaSearchSourceFormat = "codex-alpha-search"
 // setupRoutes configures the API routes for the server.
 // It defines the endpoints and associates them with their respective handlers.
 func (s *Server) setupRoutes() {
+	// Claude Code warms its connection without sending credentials or model requests.
+	s.engine.HEAD("/api/hello", func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+
 	healthzHandler := func(c *gin.Context) {
 		if c.Request.Method == http.MethodHead {
 			c.Status(http.StatusOK)

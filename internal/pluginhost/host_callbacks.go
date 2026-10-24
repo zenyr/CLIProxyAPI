@@ -171,6 +171,8 @@ func (h *Host) callFromPlugin(ctx context.Context, method string, request []byte
 		return h.callHostStreamClose(request)
 	case pluginabi.MethodHostLog:
 		return h.callHostLog(ctx, request)
+	case pluginabi.MethodHostQuotaFetch:
+		return h.callHostQuotaFetch(ctx, request)
 	case pluginabi.MethodHostAuthList:
 		return h.callHostAuthList(ctx, request)
 	case pluginabi.MethodHostAuthGet:

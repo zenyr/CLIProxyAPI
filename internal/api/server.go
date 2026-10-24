@@ -26,6 +26,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/managementasset"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/pluginhost"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/quotaquery"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/redisqueue"
 	sdkaccess "github.com/router-for-me/CLIProxyAPI/v8/sdk/access"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
@@ -38,6 +39,7 @@ import (
 // Server represents the main API server.
 // It encapsulates the Gin engine, HTTP server, handlers, and configuration.
 type Server struct {
+	quotaQueries *quotaquery.Service
 	// engine is the Gin web framework engine instance.
 	engine *gin.Engine
 
@@ -217,6 +219,11 @@ func NewServer(cfg *config.Config, authManager *auth.Manager, accessManager *sdk
 	applyClaudeToolSearchConfig(cfg)
 	// Initialize management handler
 	s.mgmt = managementHandlers.NewHandler(cfg, configFilePath, authManager)
+	s.quotaQueries = quotaquery.New(authManager, s.mgmt.FetchClaudeUsage)
+	s.mgmt.SetQuotaService(s.quotaQueries)
+	if optionState.pluginHost != nil {
+		optionState.pluginHost.SetQuotaService(s.quotaQueries)
+	}
 	s.mgmt.SetPluginHost(optionState.pluginHost)
 	s.mgmt.SetConfigReloadHook(optionState.configReloadHook)
 	if optionState.localPassword != "" {
@@ -445,6 +452,9 @@ func (s *Server) Stop(ctx context.Context) error {
 		if errors.Is(errCloseServer, http.ErrServerClosed) || errors.Is(errCloseServer, net.ErrClosed) {
 			errCloseServer = nil
 		}
+	}
+	if s.quotaQueries != nil {
+		s.quotaQueries.Close()
 	}
 	if s.codexLiveHandler != nil {
 		s.codexLiveHandler.Close()

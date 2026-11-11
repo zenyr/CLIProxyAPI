@@ -13,6 +13,7 @@ import (
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/interfaces"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/quotaquery"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
@@ -62,6 +63,7 @@ type pluginLoadResult struct {
 }
 
 type Host struct {
+	quotaService             *quotaquery.Service
 	applyMu                  chan struct{}
 	mu                       sync.Mutex
 	loader                   pluginLoader

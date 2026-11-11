@@ -1953,3 +1953,25 @@ type QuotaResetResponse struct {
 	Success bool   `json:"success"`
 	Message string `json:"message,omitempty"`
 }
+
+// HostQuotaFetchRequest reads or schedules fixed-endpoint, host-owned quota data.
+type HostQuotaFetchRequest struct {
+	AuthID    string `json:"auth_id"`
+	AuthIndex string `json:"auth_index"`
+	Provider  string `json:"provider"`
+}
+
+// HostQuotaFetchResponse carries bounded quota data without credentials.
+type HostQuotaFetchResponse struct {
+	AuthID      string          `json:"auth_id"`
+	AuthIndex   string          `json:"auth_index"`
+	Provider    string          `json:"provider"`
+	AccountUUID string          `json:"account_uuid"`
+	StatusCode  int             `json:"status_code"`
+	Body        json.RawMessage `json:"body,omitempty"`
+	Date        string          `json:"date,omitempty"`
+	Age         string          `json:"age,omitempty"`
+	FetchedAt   time.Time       `json:"fetched_at"`
+	RetryAt     time.Time       `json:"retry_at"`
+	Cached      bool            `json:"cached"`
+}

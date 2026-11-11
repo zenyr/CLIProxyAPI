@@ -1018,3 +1018,7 @@ func buildProxyTransport(proxyStr string) *http.Transport {
 	}
 	return transport
 }
+
+func (h *Handler) quotaHTTPClient(a *coreauth.Auth) *http.Client {
+	return &http.Client{Timeout: defaultAPICallTimeout, Transport: h.apiCallTransport(a, ""), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}

@@ -1,10 +1,11 @@
 package quotaquery
 
 import (
-	"bytes"
 	"encoding/json"
 	"regexp"
 	"time"
+
+	"github.com/MoeForge/moego/ojson"
 )
 
 var windowName = regexp.MustCompile(`^[a-z0-9_]{1,80}$`)
@@ -33,7 +34,7 @@ func UsageWindows(raw json.RawMessage) (json.RawMessage, error) {
 		if json.Unmarshal(rawWindow, &rawFields) != nil {
 			continue
 		}
-		if reset, ok := rawFields["resets_at"]; ok && bytes.Equal(bytes.TrimSpace(reset), []byte("null")) {
+		if reset, ok := rawFields["resets_at"]; ok && ojson.ParseBytes(reset).Type == ojson.Null {
 			value["resets_at"] = nil
 		}
 		if window.Reset != nil {

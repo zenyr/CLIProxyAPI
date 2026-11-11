@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
@@ -224,7 +225,7 @@ func (s *Service) refresh(id, key string, e *entry) {
 	}
 	delay := 30 * time.Second
 	if r.Status == http.StatusOK {
-		if len(r.Body) > MaxBody || !json.Valid(r.Body) {
+		if len(r.Body) > MaxBody || !ojson.ValidBytes(r.Body) {
 			r = Result{Status: http.StatusBadGateway, At: r.At}
 		} else {
 			delay = time.Minute

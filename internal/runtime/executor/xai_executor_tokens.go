@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/MoeForge/moego/ojson"
@@ -16,6 +17,9 @@ import (
 
 // CountTokens estimates token count for xAI Responses requests.
 func (e *XAIExecutor) CountTokens(ctx context.Context, auth *cliproxyauth.Auth, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) (cliproxyexecutor.Response, error) {
+	if opts.SourceFormat.String() == helps.XAITranscriptionFormat {
+		return cliproxyexecutor.Response{}, statusErr{code: http.StatusBadRequest, msg: "token counting not supported for /audio/transcriptions"}
+	}
 	prepared, err := e.prepareResponsesRequestDoc(ctx, req, opts, false)
 	if err != nil {
 		return cliproxyexecutor.Response{}, err

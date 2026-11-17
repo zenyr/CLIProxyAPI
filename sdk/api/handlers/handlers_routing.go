@@ -262,6 +262,9 @@ func (h *BaseAPIHandler) validateSpeechOnlyModel(modelName string, allowSpeechMo
 	if baseModel == "" {
 		baseModel = strings.TrimSpace(modelName)
 	}
+	if strings.EqualFold(routeModelBaseName(baseModel), "grok-voice-transcribe-2.0") && !allowSpeechModel {
+		return &interfaces.ErrorMessage{StatusCode: http.StatusBadRequest, Error: fmt.Errorf("model %s is only supported on /v1/audio/transcriptions and /v1/stt", routeModelBaseName(baseModel))}
+	}
 	if isXAISpeechOnlyModel(baseModel) && !allowSpeechModel {
 		return &interfaces.ErrorMessage{
 			StatusCode: http.StatusBadRequest,

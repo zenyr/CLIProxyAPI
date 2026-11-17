@@ -141,11 +141,11 @@ func TestWithXAIBuiltinsIncludesSpeechModels(t *testing.T) {
 		if model == nil {
 			continue
 		}
-		if model.ID == xaiBuiltinSpeechModelID || model.ID == xaiBuiltinSpeechVoiceModelID {
+		if model.ID == xaiBuiltinSpeechModelID || model.ID == xaiBuiltinSpeechVoiceModelID || model.ID == xaiBuiltinTranscriptionModelID {
 			found[model.ID] = model
 		}
 	}
-	for _, id := range []string{xaiBuiltinSpeechModelID, xaiBuiltinSpeechVoiceModelID} {
+	for _, id := range []string{xaiBuiltinSpeechModelID, xaiBuiltinSpeechVoiceModelID, xaiBuiltinTranscriptionModelID} {
 		model := found[id]
 		if model == nil {
 			t.Fatalf("expected xAI builtin model %s", id)

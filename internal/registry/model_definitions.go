@@ -24,6 +24,7 @@ const (
 	xaiBuiltinVideo15LiteModelID       = "grok-imagine-video-1.5-lite"
 	xaiBuiltinSpeechModelID            = "grok-tts"
 	xaiBuiltinSpeechVoiceModelID       = "grok-voice-tts-1.0"
+	xaiBuiltinTranscriptionModelID     = "grok-voice-transcribe-2.0"
 )
 
 // staticModelsJSON mirrors the top-level structure of models.json.
@@ -267,7 +268,7 @@ func WithCodexBuiltins(models []*ModelInfo) []*ModelInfo {
 // WithXAIBuiltins injects hard-coded xAI image, video, and speech model definitions
 // that should not depend on remote models.json updates.
 func WithXAIBuiltins(models []*ModelInfo) []*ModelInfo {
-	return upsertModelInfos(models, xaiBuiltinImageModelInfo(), xaiBuiltinImageQualityModelInfo(), xaiBuiltinImage20ModelInfo(), xaiBuiltinVideoModelInfo(), xaiBuiltinVideo15ModelInfo(), xaiBuiltinVideo15PreviewModelInfo(), xaiBuiltinVideo15LiteModelInfo(), xaiBuiltinSpeechModelInfo(), xaiBuiltinSpeechVoiceModelInfo())
+	return upsertModelInfos(models, xaiBuiltinImageModelInfo(), xaiBuiltinImageQualityModelInfo(), xaiBuiltinImage20ModelInfo(), xaiBuiltinVideoModelInfo(), xaiBuiltinVideo15ModelInfo(), xaiBuiltinVideo15PreviewModelInfo(), xaiBuiltinVideo15LiteModelInfo(), xaiBuiltinSpeechModelInfo(), xaiBuiltinSpeechVoiceModelInfo(), xaiBuiltinTranscriptionModelInfo())
 }
 
 func normalizeAntigravityCapabilityModelID(modelID string) string {
@@ -491,6 +492,10 @@ func xaiBuiltinSpeechVoiceModelInfo() *ModelInfo {
 		Name:        xaiBuiltinSpeechVoiceModelID,
 		Description: "xAI Grok unary text-to-speech model.",
 	}
+}
+
+func xaiBuiltinTranscriptionModelInfo() *ModelInfo {
+	return &ModelInfo{ID: xaiBuiltinTranscriptionModelID, Object: "model", OwnedBy: "xai", Type: "xai", DisplayName: "Grok Voice Transcribe 2.0", Name: xaiBuiltinTranscriptionModelID, Description: "xAI Grok speech-to-text model."}
 }
 
 func upsertModelInfos(models []*ModelInfo, extras ...*ModelInfo) []*ModelInfo {

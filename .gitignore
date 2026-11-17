@@ -30,6 +30,7 @@ auths/*
 
 # Documentation
 docs/*
+!docs/grok-audio.md
 !docs/management-api-v8.md
 AGENTS.md
 CLAUDE.md

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiClient } from '@/services/api/client';
 import { useAuthStore } from '@/stores';
-import { createTelemetryBridge } from './telemetryBridge';
+import { createTelemetryReadyReceiver } from './telemetryBridge';
 
 type Props = { src: string; title: string; className: string };
 
@@ -22,23 +22,19 @@ export function TelemetryFrame({ src, title, className }: Props) {
     const url = new URL(src, origin);
     const generation = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
     const revision = apiClient.getConnectionRevision();
-    let claimed = false, disposed = false;
-    let bridge: ReturnType<typeof createTelemetryBridge> | undefined;
+    let disposed = false;
     setDocument(undefined);
     setError('');
-    const close = () => { claimed = true; bridge?.dispose(); };
+    const receiver = createTelemetryReadyReceiver({
+      nonce: generation,
+      frame: () => frame.current?.contentWindow ?? null,
+      connected: () => useAuthStore.getState().connectionStatus === 'connected',
+      revision: () => apiClient.getConnectionRevision(),
+      client: () => apiClient.captureConnection(),
+    });
+    const close = () => receiver.revoke();
     revoke.current = close;
-    const onReady = (event: MessageEvent) => {
-      if (disposed || claimed || event.origin !== 'null' || event.source !== frame.current?.contentWindow ||
-          event.data?.type !== 'cpa:telemetry:ready' || event.data?.nonce !== generation) return;
-      if (apiClient.getConnectionRevision() !== revision || useAuthStore.getState().connectionStatus !== 'connected') return;
-      claimed = true;
-      const channel = new MessageChannel();
-      bridge = createTelemetryBridge({ port: channel.port1,
-        connected: () => useAuthStore.getState().connectionStatus === 'connected',
-        revision: () => apiClient.getConnectionRevision(), client: () => apiClient.captureConnection() });
-      frame.current!.contentWindow!.postMessage({ type: 'cpa:telemetry:init' }, '*', [channel.port2]);
-    };
+    const onReady = (event: MessageEvent) => { if (!disposed) receiver.handle(event); };
     window.addEventListener('message', onReady);
     async function load() {
       if (connectionStatus !== 'connected') return;

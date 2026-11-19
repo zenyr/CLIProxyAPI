@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createTelemetryBridge } from './telemetryBridge';
+import { createTelemetryBridge, createTelemetryReadyReceiver } from './telemetryBridge';
 
 describe('telemetry document channel', () => {
   function fixture(get?: () => Promise<unknown>) {
@@ -40,4 +40,22 @@ describe('telemetry document channel', () => {
     expect(f.calls).toEqual([]);
     expect(f.replies).toEqual([{type:'cpa:telemetry:response',id:'one',ok:false,error:'connection_changed'}]);
   });
+});
+
+test('ready receiver accepts only the creating document port and never sends one to WindowProxy', async () => {
+  const replies: unknown[] = [];
+  let closed = false;
+  const port = {postMessage:(x:unknown)=>replies.push(x),close:()=>{closed=true;},start:()=>{},onmessage:null as ((e:MessageEvent)=>void)|null};
+  const source = {postMessage:()=>{throw Error('must never deliver a port to the current document');}} as unknown as Window;
+  const receiver=createTelemetryReadyReceiver({nonce:'nonce',frame:()=>source,connected:()=>true,revision:()=>1,client:()=>({get:async()=>({ok:true})})});
+  const event={source,origin:'null',data:{type:'cpa:telemetry:ready',nonce:'nonce'},ports:[port]} as unknown as MessageEvent;
+  receiver.handle({...event,ports:[]} as MessageEvent);
+  expect(port.onmessage).toBeNull();
+  receiver.handle(event);
+  expect(port.onmessage).not.toBeNull();
+  await port.onmessage!({data:{type:'cpa:telemetry:request',id:'one',path:'status',params:{}}} as MessageEvent);
+  receiver.revoke();
+  expect(closed).toBe(true);
+  receiver.handle(event);
+  expect(port.onmessage).toBeNull();
 });

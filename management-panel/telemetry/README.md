@@ -13,9 +13,10 @@ The parent fetches only the exact local telemetry HTML URL with credentials
 omitted and redirects rejected. It renders that verified HTML using `srcDoc`
 inside `sandbox="allow-scripts"`, without `allow-same-origin`. A per-document
 random nonce and parent origin are injected as immutable bootstrap data.
-The child announces readiness with that nonce. Only the matching opaque frame
-can receive a port, once. A subsequent load revokes the port without reissuing
-one. The parent observes login key and API changes and recreates the document.
+The child creates its MessageChannel and sends one port with its readiness
+nonce to the exact parent origin. Only that received document-bound port is
+accepted. The parent never sends a port back to a WindowProxy. A subsequent load
+revokes the received port without reissuing one. The parent observes login key and API changes and recreates the document.
 Each channel captures its client and connection revision at creation, rejecting
 requests after any revision change. Neither init nor replies contain credentials.
 

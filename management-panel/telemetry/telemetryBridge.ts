@@ -53,3 +53,23 @@ export function createTelemetryBridge(options: TelemetryBridgeOptions) {
   options.port.start();
   return { handle, dispose: () => { disposed = true; pending.clear(); options.port.onmessage = null; options.port.close(); } };
 }
+
+/** A received port stays bound to its creating document, even if WindowProxy navigates. */
+export function createTelemetryReadyReceiver(options: Omit<TelemetryBridgeOptions, 'port'> & {
+  nonce: string;
+  frame: () => Window | null;
+}) {
+  const revision = options.revision();
+  let claimed = false;
+  let bridge: ReturnType<typeof createTelemetryBridge> | undefined;
+  return {
+    handle(event: MessageEvent) {
+      if (claimed || !options.frame() || event.source !== options.frame() || event.origin !== 'null' ||
+          event.data?.type !== 'cpa:telemetry:ready' || event.data?.nonce !== options.nonce ||
+          event.ports?.length !== 1 || !options.connected() || options.revision() !== revision) return;
+      claimed = true;
+      bridge = createTelemetryBridge({ ...options, port: event.ports[0] });
+    },
+    revoke() { claimed = true; bridge?.dispose(); },
+  };
+}

@@ -146,6 +146,7 @@ const (
 	MethodHostStreamClose        = "host.stream.close"
 	MethodHostLog                = "host.log"
 	MethodHostQuotaFetch         = "host.quota.fetch"
+	MethodHostQuotaObserve       = "host.quota.observe"
 	MethodHostAuthList           = "host.auth.list"
 	MethodHostAuthGet            = "host.auth.get"
 	MethodHostAuthGetRuntime     = "host.auth.get_runtime"

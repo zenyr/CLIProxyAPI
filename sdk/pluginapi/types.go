@@ -2036,34 +2036,42 @@ func (g *QuotaGroup) UnmarshalJSON(data []byte) error {
 
 // QuotaBucket describes a single quota window or limit bucket.
 type QuotaBucket struct {
-	Window            string  `json:"window,omitempty"`
-	RemainingFraction float64 `json:"remainingFraction"`
-	ResetTime         string  `json:"resetTime,omitempty"`
-	Description       string  `json:"description,omitempty"`
+	// RemainingFractionKnown is false when the provider omitted a numeric observation.
+	RemainingFractionKnown *bool   `json:"remainingFractionKnown,omitempty"`
+	Window                 string  `json:"window,omitempty"`
+	RemainingFraction      float64 `json:"remainingFraction"`
+	ResetTime              string  `json:"resetTime,omitempty"`
+	Description            string  `json:"description,omitempty"`
 }
 
 // UnmarshalJSON supports both camelCase and snake_case field names.
 func (b *QuotaBucket) UnmarshalJSON(data []byte) error {
 	type Alias QuotaBucket
+	decoded := QuotaBucket{}
 	aux := struct {
 		*Alias
 		RemainingFraction    *float64 `json:"remainingFraction"`
 		AltRemainingFraction *float64 `json:"remaining_fraction"`
 		AltResetTime         string   `json:"reset_time"`
 	}{
-		Alias: (*Alias)(b),
+		Alias: (*Alias)(&decoded),
 	}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
 	if aux.RemainingFraction != nil {
-		b.RemainingFraction = *aux.RemainingFraction
+		decoded.RemainingFraction = *aux.RemainingFraction
 	} else if aux.AltRemainingFraction != nil {
-		b.RemainingFraction = *aux.AltRemainingFraction
+		decoded.RemainingFraction = *aux.AltRemainingFraction
 	}
-	if b.ResetTime == "" && aux.AltResetTime != "" {
-		b.ResetTime = aux.AltResetTime
+	if decoded.ResetTime == "" && aux.AltResetTime != "" {
+		decoded.ResetTime = aux.AltResetTime
 	}
+	if decoded.RemainingFractionKnown == nil {
+		known := aux.RemainingFraction != nil || aux.AltRemainingFraction != nil
+		decoded.RemainingFractionKnown = &known
+	}
+	*b = decoded
 	return nil
 }
 

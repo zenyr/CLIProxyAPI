@@ -1109,6 +1109,14 @@ type HostAuthGetResponse struct {
 type HostAuthGetRuntimeResponse struct {
 	// Auth is the runtime credential entry.
 	Auth HostAuthFileEntry `json:"auth"`
+	// QuotaObservation is a passive snapshot from ordinary upstream responses.
+	QuotaObservation *HostQuotaObservation `json:"quota_observation,omitempty"`
+}
+
+// HostQuotaObservation contains bounded signals without invoking a provider.
+type HostQuotaObservation struct {
+	ObservedAt time.Time         `json:"observed_at"`
+	Signals    map[string]string `json:"signals"`
 }
 
 // HostAuthSaveRequest asks the host to persist credential JSON to a physical auth file.

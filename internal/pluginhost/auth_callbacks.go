@@ -112,7 +112,7 @@ func (h *Host) callHostAuthGetRuntime(ctx context.Context, request []byte) ([]by
 	if entry == nil {
 		return nil, fmt.Errorf("auth runtime info not found for auth_index %s", authIndex)
 	}
-	return marshalRPCResult(pluginapi.HostAuthGetRuntimeResponse{Auth: *entry})
+	return marshalRPCResult(pluginapi.HostAuthGetRuntimeResponse{Auth: *entry, QuotaObservation: passiveQuotaObservation(auth)})
 }
 
 func (h *Host) callHostAuthSave(ctx context.Context, request []byte) ([]byte, error) {

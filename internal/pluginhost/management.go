@@ -137,15 +137,19 @@ func normalizeManagementRoute(item pluginapi.ManagementRoute) (string, string, b
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
-	if strings.HasPrefix(path, managementBasePath+"/") {
-		path = strings.TrimPrefix(path, managementBasePath)
+	basePath := managementBasePath
+	if strings.HasPrefix(path, "/v8/management/") {
+		basePath = "/v8/management"
+	}
+	if strings.HasPrefix(path, basePath+"/") {
+		path = strings.TrimPrefix(path, basePath)
 	}
 	path = strings.TrimRight(path, "/")
 	if path == "" {
 		return "", "", false
 	}
-	fullPath := managementBasePath + path
-	if !strings.HasPrefix(fullPath, managementBasePath+"/") {
+	fullPath := basePath + path
+	if !strings.HasPrefix(fullPath, basePath+"/") {
 		return "", "", false
 	}
 	if strings.ContainsAny(fullPath, " \t\r\n") || strings.Contains(fullPath, ":") || strings.Contains(fullPath, "*") {
@@ -262,11 +266,12 @@ func (h *Host) ServeManagementHTTP(w http.ResponseWriter, r *http.Request) bool 
 	r.Body = io.NopCloser(bytes.NewReader(body))
 
 	resp, errHandle := h.callManagementHandler(r.Context(), record, pluginapi.ManagementRequest{
-		Method:  r.Method,
-		Path:    r.URL.Path,
-		Headers: cloneHeader(r.Header),
-		Query:   cloneValues(r.URL.Query()),
-		Body:    bytes.Clone(body),
+		ManagementAuthenticated: true,
+		Method:                  r.Method,
+		Path:                    r.URL.Path,
+		Headers:                 cloneHeader(r.Header),
+		Query:                   cloneValues(r.URL.Query()),
+		Body:                    bytes.Clone(body),
 	})
 	if errHandle != nil {
 		log.Warnf("pluginhost: management handler %s failed: %v", record.pluginID, errHandle)

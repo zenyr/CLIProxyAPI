@@ -1792,6 +1792,8 @@ type ManagementHandler interface {
 
 // ManagementRequest describes an authenticated Management API request.
 type ManagementRequest struct {
+	// ManagementAuthenticated is set only by the authenticated host management dispatcher.
+	ManagementAuthenticated bool `json:"ManagementAuthenticated,omitempty"`
 	// Method is the HTTP method.
 	Method string
 	// Path is the request path.

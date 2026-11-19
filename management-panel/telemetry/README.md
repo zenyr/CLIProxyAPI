@@ -4,9 +4,9 @@ Source target: Cli-Proxy-API-Management-Center commit
 `714de0760a3ce86094b178fb46f834d34bc4a2a5` (the installed v8 panel base).
 
 Run `python3 integrate.py /path/to/panel-source` after the existing pinned
-management-panel feature patches. This patch only changes imports, the telemetry bridge
-hook, and the generic iframe ref; it preserves the existing cpa-quota Harness
-panel integration. Build with the panel's pinned Bun lockfile. Do not patch a
+management-panel feature patches. This patch adds the telemetry-specific frame
+branch and preserves the existing cpa-quota Harness integration. Build with the
+panel's pinned Bun lockfile. Do not patch a
 minified live HTML file or replace the installed panel before integration tests.
 
 The parent fetches only the exact local telemetry HTML URL with credentials
@@ -42,6 +42,8 @@ using `scripts/panel.py` from the existing cpa-quota repository, apply its v8
 feature overlay, then run this directory's `integrate.py` on that source tree.
 Run `bun install --frozen-lockfile` and `bun run build` with Bun 1.3.14 in the
 prepared tree. Preserve its `bun.lock` and existing quota-panel features.
+Apply `../auth-quota/integrate.py` afterward to seed Auth Files cards from
+passive response headers and reuse existing quota requests for missing values.
 Install only after testing the host's auth marker and the child's matching
 bridge protocol together; all three pieces are required for authenticated data.
 

@@ -9,12 +9,16 @@ hook, and the generic iframe ref; it preserves the existing cpa-quota Harness
 panel integration. Build with the panel's pinned Bun lockfile. Do not patch a
 minified live HTML file or replace the installed panel before integration tests.
 
-The child posts `{type:'cpa:telemetry:request',id,path,params}` to the parent's
-exact origin. The parent accepts only its active same-origin telemetry iframe,
-checks route/parameter allowlists, and calls the existing authenticated API client.
-Results use `{type:'cpa:telemetry:response',id,ok,data?,error?}`. No credential is
-sent to the child, put in a query string, or exposed to an external origin.
-
+The telemetry iframe uses `sandbox="allow-scripts"` without `allow-same-origin`,
+so it cannot read the parent DOM or same-origin storage. Its source URL must
+still match the parent's origin and the exact telemetry resource path.
+On each iframe load, the parent closes the previous document's channel and
+transfers a new MessagePort in `{type:'cpa:telemetry:init'}`. The wildcard target
+is required for the opaque sandbox origin; this message contains no credentials.
+The child validates the init source and the parent's origin before accepting it.
+Requests and replies use only that port. Old document replies are discarded.
+The parent checks route/parameter allowlists and uses its existing API client;
+no key enters the iframe or a URL.
 The v8 host supports `/v8/management/telemetry/*` plugin management routes. Only
 the authenticated dispatcher supplies `ManagementAuthenticated: true` to the
 plugin. Resource requests cannot set this property through headers or queries.

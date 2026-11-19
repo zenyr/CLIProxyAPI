@@ -6,31 +6,28 @@ import sys
 source = Path(sys.argv[1])
 page = source / 'src/features/plugins/PluginResourcePage.tsx'
 text = page.read_text()
-if 'createTelemetryBridge' in text:
+if 'connectTelemetryFrame' in text:
     raise SystemExit('Telemetry bridge already present')
 anchor = "  const iframeSrc = resource ? resolvePluginAssetURL(resource.menu.path, apiBase) : '';"
 if text.count(anchor) != 1 or "import styles from './PluginResourcePage.module.scss';" not in text:
     raise SystemExit('Unsupported management panel source')
 text = text.replace('useMemo, useState', 'useMemo, useRef, useState', 1)
-text = text.replace("import styles from './PluginResourcePage.module.scss';", "import styles from './PluginResourcePage.module.scss';\nimport { apiClient } from '@/services/api/client';\nimport { createTelemetryBridge } from './telemetryBridge';", 1)
+text = text.replace("import styles from './PluginResourcePage.module.scss';", "import styles from './PluginResourcePage.module.scss';\nimport { apiClient } from '@/services/api/client';\nimport { connectTelemetryFrame } from './telemetryBridge';", 1)
 text = text.replace(anchor, anchor + """
   const frame = useRef<HTMLIFrameElement>(null);
-  useEffect(() => {
-    if (!connected || pluginID !== 'telemetry' || !iframeSrc) return;
-    const url = new URL(iframeSrc, window.location.href);
-    if (url.origin !== window.location.origin || url.pathname !== '/v0/resource/plugins/telemetry/index.html') return;
-    const bridge = createTelemetryBridge({
-      origin: window.location.origin,
-      frame: () => frame.current?.contentWindow ?? null,
+  const disconnect = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => { disconnect.current?.(); disconnect.current = undefined; }, [connected, iframeSrc, pluginID]);
+  const connectTelemetry = useCallback(() => {
+    disconnect.current?.(); disconnect.current = undefined;
+    if (!connected || pluginID !== 'telemetry' || !frame.current) return;
+    disconnect.current = connectTelemetryFrame(frame.current, window.location.origin, {
       connected: () => useAuthStore.getState().connectionStatus === 'connected',
       revision: () => apiClient.getConnectionRevision(),
       client: () => apiClient.captureConnection(),
     });
-    window.addEventListener('message', bridge.handle);
-    return () => { bridge.dispose(); window.removeEventListener('message', bridge.handle); };
-  }, [connected, iframeSrc, pluginID]);
+  }, [connected, pluginID]);
 """, 1)
-text = text.replace('<iframe\n', '<iframe\n          ref={frame}\n')
+text = text.replace('<iframe\n', "<iframe\n          ref={frame}\n          onLoad={connectTelemetry}\n          sandbox={pluginID === 'telemetry' ? 'allow-scripts' : undefined}\n")
 text = text.replace(anchor, """  const iframeSrc = useMemo(() => {
     const resolved = resource ? resolvePluginAssetURL(resource.menu.path, apiBase) : '';
     if (!resolved || pluginID !== 'telemetry') return resolved;

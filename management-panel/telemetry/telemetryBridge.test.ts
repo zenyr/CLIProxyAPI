@@ -2,10 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { createTelemetryBridge, createTelemetryReadyReceiver } from './telemetryBridge';
 
 describe('telemetry document channel', () => {
-  function fixture(get?: () => Promise<unknown>) {
+  function fixture(get?: () => Promise<unknown>, autoAlive = true) {
     const replies: unknown[] = [], calls: string[] = [];
     let closed = false, revision = 1;
-    const port = { postMessage: (data: unknown) => replies.push(data), close: () => { closed = true; },
+    const port = { postMessage: (data: unknown) => {
+      const m = data as {type:string;id:string};
+      if(m.type==='cpa:telemetry:probe') { if(autoAlive) void bridge.handle({data:{type:'cpa:telemetry:alive',id:m.id}} as MessageEvent); }
+      else replies.push(data);
+    }, close: () => { closed = true; },
       start: () => {}, onmessage: null as ((event: MessageEvent) => void) | null };
     const bridge = createTelemetryBridge({ port, connected: () => true, revision: () => revision,
       client: () => ({ get: async (path) => { calls.push(path); return get ? get() : { value: 1 }; } }) });
@@ -24,16 +28,23 @@ describe('telemetry document channel', () => {
   test('drops successful data after a connection revision change', async () => {
     let resolve!: (value: unknown) => void;
     const f = fixture(() => new Promise(r => { resolve = r; }));
-    const work=f.bridge.handle(f.event()); f.bump(); resolve({old:'secret'}); await work;
+    const work=f.bridge.handle(f.event()); await Promise.resolve(); f.bump(); resolve({old:'secret'}); await work;
     expect(f.replies).toEqual([{type:'cpa:telemetry:response',id:'one',ok:false,error:'connection_changed'}]);
   });
   test('reload closes the previous channel and drops its pending response even if IDs repeat', async () => {
     let resolve!: (value: unknown) => void;
     const old = fixture(() => new Promise(r => { resolve = r; }));
-    const work = old.bridge.handle(old.event()); old.bridge.dispose();
+    const work = old.bridge.handle(old.event()); await Promise.resolve(); old.bridge.dispose();
     const fresh = fixture(); await fresh.bridge.handle(fresh.event());
     resolve({old:'secret'}); await work;
     expect(old.closed()).toBe(true); expect(old.replies).toEqual([]); expect(fresh.replies).toHaveLength(1);
+  });
+  test('a queued old-document request cannot start GET without a live endpoint', async () => {
+    const f=fixture(undefined,false);
+    const work=f.bridge.handle(f.event());
+    expect(f.calls).toEqual([]);
+    f.bridge.dispose();await work;
+    expect(f.calls).toEqual([]);
   });
   test('old port cannot start a request using replacement credentials', async () => {
     const f = fixture(); f.bump(); await f.bridge.handle(f.event());
@@ -53,7 +64,7 @@ test('ready receiver accepts only the creating document port and never sends one
   expect(port.onmessage).toBeNull();
   receiver.handle(event);
   expect(port.onmessage).not.toBeNull();
-  await port.onmessage!({data:{type:'cpa:telemetry:request',id:'one',path:'status',params:{}}} as MessageEvent);
+  port.onmessage!({data:{type:'cpa:telemetry:request',id:'one',path:'status',params:{}}} as MessageEvent);
   receiver.revoke();
   expect(closed).toBe(true);
   receiver.handle(event);

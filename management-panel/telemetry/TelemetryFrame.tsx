@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { apiClient } from '@/services/api/client';
 import { useAuthStore } from '@/stores';
 import { createTelemetryReadyReceiver } from './telemetryBridge';
@@ -15,7 +15,12 @@ export function TelemetryFrame({ src, title, className }: Props) {
   const [error, setError] = useState('');
   const revoke = useRef<() => void>(() => {});
 
-  useEffect(() => {
+  const bindFrame = useCallback((element: HTMLIFrameElement | null) => {
+    if (!element) revoke.current();
+    frame.current = element;
+  }, []);
+
+  useLayoutEffect(() => {
     const controller = new AbortController();
     const origin = window.location.origin;
     const expected = new URL('/v0/resource/plugins/telemetry/index.html', origin);
@@ -59,7 +64,7 @@ export function TelemetryFrame({ src, title, className }: Props) {
 
   if (error) return <p role="alert">{error}</p>;
   if (!document) return <p>Loading telemetry…</p>;
-  return <iframe key={document.generation} ref={frame} srcDoc={document.html} title={title}
+  return <iframe key={document.generation} ref={bindFrame} srcDoc={document.html} title={title}
     className={className} sandbox="allow-scripts" referrerPolicy="no-referrer"
     onLoad={event => {
       const element = event.currentTarget;

@@ -44,3 +44,25 @@ Run `bun install --frozen-lockfile` and `bun run build` with Bun 1.3.14 in the
 prepared tree. Preserve its `bun.lock` and existing quota-panel features.
 Install only after testing the host's auth marker and the child's matching
 bridge protocol together; all three pieces are required for authenticated data.
+
+Before each GET, the parent probes the document-owned port. Only a live child
+endpoint acknowledges it. No acknowledgment within three seconds means no GET.
+Removing the frame revokes synchronously through its ref and layout cleanup;
+revocation also resolves outstanding probes without starting queries. A request
+already authorized while the document was live may finish, but its result is
+still discarded after revocation or a login revision change.
+
+## Browser regressions
+
+The `tests/*.cjs` scripts run against an isolated synthetic canary at
+`http://127.0.0.1:28317`, never the production listener. They require Playwright
+(`PLAYWRIGHT_MODULE` may select an installed module) and optionally
+`CHROME_EXECUTABLE`. The canary uses only the fixed `synthetic-auth-canary` key.
+
+- `srcdoc-canary.cjs`: query, isolation, remount nonce, redirect and logout.
+- `ready-race-canary.cjs`: queued ready followed by document replacement.
+- `queued-query-canary.cjs`: queued query after child exit, with parent load
+  revocation deliberately delayed; no GET may start without a live response.
+
+These scripts invoke the query's DOM handler because inactive cross-site-frame
+pointer automation did not invoke it. They do not claim trusted-click coverage.

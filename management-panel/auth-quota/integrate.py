@@ -13,3 +13,10 @@ if target.read_bytes() != (source/'AuthFileQuotaSection.tsx').read_bytes():
         raise SystemExit('AuthFileQuotaSection differs from the pinned source')
     shutil.copyfile(source/'AuthFileQuotaSection.tsx', target)
 shutil.copyfile(source/'passiveQuota.ts', root/'passiveQuota.ts')
+plugin = root.parent/'quota/providers/plugin'
+body = plugin/'PluginQuotaBody.tsx'
+if body.read_bytes() != (source/'PluginQuotaBody.tsx').read_bytes():
+    if hashlib.sha256(body.read_bytes()).hexdigest() != '4888bf4fbbe09874d8a280c16dae14ae2f5d4b788e36a606c70d06972a455991':
+        raise SystemExit('PluginQuotaBody differs from the pinned source')
+    shutil.copyfile(source/'PluginQuotaBody.tsx', body)
+shutil.copyfile(source/'quotaDisplay.ts', plugin/'quotaDisplay.ts')

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { connectTelemetryFrame, createTelemetryBridge } from './telemetryBridge';
+import { createTelemetryBridge } from './telemetryBridge';
 
 describe('telemetry document channel', () => {
   function fixture(get?: () => Promise<unknown>) {
@@ -35,11 +35,9 @@ describe('telemetry document channel', () => {
     resolve({old:'secret'}); await work;
     expect(old.closed()).toBe(true); expect(old.replies).toEqual([]); expect(fresh.replies).toHaveLength(1);
   });
-  test('refuses an unsandboxed or external frame before handing out a port', () => {
-    const options = {connected:()=>true,revision:()=>1,client:()=>({get:async()=>({})})};
-    for(const [src,sandbox]of [['https://evil.example/index.html','allow-scripts'],['https://cpa.example/v0/resource/plugins/telemetry/index.html','allow-scripts allow-same-origin']]){
-      const frame={src,getAttribute:()=>sandbox,contentWindow:{postMessage:()=>{throw Error('must not send')}}} as unknown as HTMLIFrameElement;
-      expect(connectTelemetryFrame(frame,'https://cpa.example',options)).toBeUndefined();
-    }
+  test('old port cannot start a request using replacement credentials', async () => {
+    const f = fixture(); f.bump(); await f.bridge.handle(f.event());
+    expect(f.calls).toEqual([]);
+    expect(f.replies).toEqual([{type:'cpa:telemetry:response',id:'one',ok:false,error:'connection_changed'}]);
   });
 });

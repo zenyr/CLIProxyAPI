@@ -46,6 +46,12 @@ describe('telemetry document channel', () => {
     f.bridge.dispose();await work;
     expect(f.calls).toEqual([]);
   });
+  test('queries work without secure-context randomUUID', async () => {
+    const descriptor=Object.getOwnPropertyDescriptor(crypto,'randomUUID');
+    Object.defineProperty(crypto,'randomUUID',{value:undefined,configurable:true});
+    try { const f=fixture();await f.bridge.handle(f.event());expect(f.calls).toHaveLength(1); }
+    finally { if(descriptor)Object.defineProperty(crypto,'randomUUID',descriptor);else delete (crypto as unknown as Record<string, unknown>).randomUUID; }
+  });
   test('old port cannot start a request using replacement credentials', async () => {
     const f = fixture(); f.bump(); await f.bridge.handle(f.event());
     expect(f.calls).toEqual([]);
@@ -69,4 +75,17 @@ test('ready receiver accepts only the creating document port and never sends one
   expect(closed).toBe(true);
   receiver.handle(event);
   expect(port.onmessage).toBeNull();
+});
+
+test('a queued alive acknowledgment cannot deliver results to a replacement endpoint', async () => {
+  let onmessage: ((event:MessageEvent)=>void)|null=null;
+  let probe='',childClosed=false,calls=0;
+  const delivered:unknown[]=[];
+  const port={postMessage:(x:unknown)=>{const m=x as {type:string;id:string};if(m.type==='cpa:telemetry:probe')probe=m.id;else if(!childClosed)delivered.push(x);},start:()=>{},close:()=>{},get onmessage(){return onmessage},set onmessage(h:((event:MessageEvent)=>void)|null){onmessage=h}};
+  const bridge=createTelemetryBridge({port,connected:()=>true,revision:()=>1,client:()=>({get:async()=>{calls++;return {synthetic:true}}})});
+  const work=bridge.handle({data:{type:'cpa:telemetry:request',id:'q',path:'status',params:{}}} as MessageEvent);
+  childClosed=true;
+  await bridge.handle({data:{type:'cpa:telemetry:alive',id:probe}} as MessageEvent);await work;
+  expect(calls).toBe(1);expect(delivered).toEqual([]);
+  bridge.dispose();
 });

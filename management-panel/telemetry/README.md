@@ -66,3 +66,15 @@ The `tests/*.cjs` scripts run against an isolated synthetic canary at
 
 These scripts invoke the query's DOM handler because inactive cross-site-frame
 pointer automation did not invoke it. They do not claim trusted-click coverage.
+
+## Observable cancellation boundary
+
+The parent blocks new queries after it observes frame removal, navigation load,
+logout, or a connection revision change. Queries with no live probe response do
+not start. A probe response sent while the child was live may remain queued
+after the child exits, so a read may start before the parent observes that exit.
+The old document's port cannot deliver its response to a replacement document.
+No finite acknowledgment chain can atomically synchronize an unobserved browser
+document teardown with a network request. We do not promise zero server work
+after an unobservable child exit. Revocation and stale-result isolation are the
+security guarantees; read-only requests already admitted may finish.

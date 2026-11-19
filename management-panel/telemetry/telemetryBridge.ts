@@ -18,7 +18,7 @@ export function createTelemetryBridge(options: TelemetryBridgeOptions) {
   const probes = new Map<string, { resolve: (live: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
   const current = () => !disposed && (options.current?.() ?? true);
   const alive = () => new Promise<boolean>(resolve => {
-    const id = crypto.randomUUID();
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
     const timer = setTimeout(() => { probes.delete(id); resolve(false); }, 3000);
     probes.set(id, { resolve, timer });
     try { options.port.postMessage({ type: 'cpa:telemetry:probe', id }); }

@@ -22,27 +22,29 @@ var ErrCredential = errors.New("quota_credential_unavailable")
 var ErrUnavailable = errors.New("quota_service_unavailable")
 
 type Result struct {
-	AccountUUID      string
-	OrganizationUUID string
-	Status           int
-	Body             json.RawMessage
-	Header           http.Header
-	At               time.Time
-	RetryAt          time.Time
-	Cached           bool
+	AccountUUID         string
+	OrganizationUUID    string
+	Status              int
+	Body                json.RawMessage
+	Header              http.Header
+	At                  time.Time
+	RetryAt             time.Time
+	Cached              bool
+	coordinatedCooldown bool
 }
 
 type Fetch func(context.Context, *coreauth.Auth) (Result, error)
 
 type entry struct {
-	result   Result
-	until    time.Time
-	failures int
-	flight   chan struct{}
+	result Result
+	until  time.Time
+	flight chan struct{}
 }
 
 type Service struct {
 	mu      sync.Mutex
+	readMu  sync.Mutex
+	reads   map[string]*readLane
 	manager *coreauth.Manager
 	fetch   Fetch
 	now     func() time.Time
@@ -56,7 +58,7 @@ type Service struct {
 
 func New(manager *coreauth.Manager, fetch Fetch) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{manager: manager, fetch: fetch, now: time.Now, entries: make(map[string]*entry), gate: make(chan struct{}, 4), ctx: ctx, cancel: cancel}
+	return &Service{manager: manager, fetch: fetch, now: time.Now, entries: make(map[string]*entry), reads: make(map[string]*readLane), gate: make(chan struct{}, 4), ctx: ctx, cancel: cancel}
 }
 
 func (s *Service) SetAuthManager(manager *coreauth.Manager) {
@@ -193,17 +195,20 @@ func (s *Service) refresh(id, key string, e *entry) {
 					err = ErrUnavailable
 				}
 			}()
-			var a *coreauth.Auth
 			var current string
-			a, current, err = s.resolve(id)
+			_, current, err = s.resolve(id)
 			if err == nil && current != key {
 				err = ErrCredential
 			}
 			if err == nil {
-				s.mu.Lock()
-				started = s.now()
-				s.mu.Unlock()
-				r, err = s.fetch(s.ctx, a)
+				r, err = s.coordinatedRead(s.ctx, key, false, func() (Result, error) {
+					currentAuth, currentKey, resolveErr := s.resolve(id)
+					if resolveErr != nil || currentKey != key {
+						return Result{}, ErrCredential
+					}
+					started = s.now()
+					return s.fetch(s.ctx, currentAuth)
+				})
 			}
 			_, current, check := s.resolve(id)
 			if check != nil || current != key {
@@ -229,15 +234,10 @@ func (s *Service) refresh(id, key string, e *entry) {
 			r = Result{Status: http.StatusBadGateway, At: r.At}
 		} else {
 			delay = time.Minute
-			e.failures = 0
 		}
 	}
-	if r.Status == http.StatusTooManyRequests {
-		e.failures++
-		delay = min(5*time.Minute*time.Duration(1<<min(e.failures-1, 4)), 15*time.Minute)
-		if value := retryAfter(r.Header.Get("Retry-After"), now); value > delay {
-			delay = value
-		}
+	if r.coordinatedCooldown {
+		delay = max(0, r.RetryAt.Sub(now))
 	}
 	if r.Status != http.StatusOK {
 		r.Body = nil

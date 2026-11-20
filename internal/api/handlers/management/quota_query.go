@@ -24,7 +24,24 @@ func (h *Handler) SetQuotaService(service *quotaquery.Service) {
 
 // FetchClaudeUsage runs only the host-owned fixed-endpoint quota request.
 func (h *Handler) FetchClaudeUsage(ctx context.Context, a *coreauth.Auth) (quotaquery.Result, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, quotaquery.UsageURL, nil)
+	return h.fetchClaudeQuotaEndpoint(ctx, a, quotaquery.UsageURL)
+}
+
+func (h *Handler) FetchClaudeCreditRead(ctx context.Context, a *coreauth.Auth, kind string) (quotaquery.Result, error) {
+	var endpoint string
+	switch kind {
+	case "profile":
+		endpoint = "https://api.anthropic.com/api/oauth/profile"
+	case "credits":
+		endpoint = quotaquery.UsageURL + "?cedar_ember=1&skip_spend=1"
+	default:
+		return quotaquery.Result{}, quotaquery.ErrUnavailable
+	}
+	return h.fetchClaudeQuotaEndpoint(ctx, a, endpoint)
+}
+
+func (h *Handler) fetchClaudeQuotaEndpoint(ctx context.Context, a *coreauth.Auth, endpoint string) (quotaquery.Result, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return quotaquery.Result{}, quotaquery.ErrUnavailable
 	}
@@ -32,6 +49,8 @@ func (h *Handler) FetchClaudeUsage(ctx context.Context, a *coreauth.Auth) (quota
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Anthropic-Beta", "oauth-2025-04-20")
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Encoding", "identity")
+	req.Header.Set("Cache-Control", "no-cache, no-store")
 	req.Header.Set("User-Agent", "cliproxyapi/quota")
 	req.Close = true
 	h.mu.Lock()
@@ -46,9 +65,9 @@ func (h *Handler) FetchClaudeUsage(ctx context.Context, a *coreauth.Auth) (quota
 	}
 	defer func() { _ = response.Body.Close() }()
 	result := quotaquery.Result{Status: response.StatusCode, Header: make(http.Header)}
-	for _, name := range []string{"Content-Type", "Date", "Age", "Retry-After"} {
-		if value := response.Header.Get(name); value != "" {
-			result.Header.Set(name, value)
+	for _, name := range []string{"Content-Type", "Content-Encoding", "Date", "Age", "Retry-After"} {
+		if values := response.Header.Values(name); len(values) > 0 {
+			result.Header[name] = append([]string(nil), values...)
 		}
 	}
 	if response.StatusCode == http.StatusOK {

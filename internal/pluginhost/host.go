@@ -64,6 +64,7 @@ type pluginLoadResult struct {
 
 type Host struct {
 	quotaService               *quotaquery.Service
+	claudeCreditRead           claudeCreditFetcher
 	applyMu                    chan struct{}
 	mu                         sync.Mutex
 	loader                     pluginLoader

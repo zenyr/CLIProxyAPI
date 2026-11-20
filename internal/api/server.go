@@ -256,6 +256,7 @@ func NewServer(cfg *config.Config, authManager *auth.Manager, accessManager *sdk
 	s.mgmt.SetQuotaService(s.quotaQueries)
 	if optionState.pluginHost != nil {
 		optionState.pluginHost.SetQuotaService(s.quotaQueries)
+		optionState.pluginHost.SetClaudeCreditFetcher(s.mgmt.FetchClaudeCreditRead)
 	}
 	s.mgmt.SetPluginHost(optionState.pluginHost)
 	s.mgmt.SetConfigReloadHook(optionState.configReloadHook)

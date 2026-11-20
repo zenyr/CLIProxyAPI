@@ -87,7 +87,7 @@ func (s *Service) coordinatedRead(ctx context.Context, key string, credit bool, 
 					lane.notify()
 					s.readMu.Unlock()
 				}()
-				result, err := fetch()
+				result, err := s.runRead(ctx, fetch)
 				s.readMu.Lock()
 				now = s.now()
 				switch result.Status {
@@ -118,6 +118,26 @@ func (s *Service) coordinatedRead(ctx context.Context, key string, credit bool, 
 	}
 }
 
+func (s *Service) runRead(ctx context.Context, fetch func() (Result, error)) (result Result, err error) {
+	select {
+	case s.gate <- struct{}{}:
+		defer func() {
+			<-s.gate
+			if recover() != nil {
+				err = ErrUnavailable
+			}
+		}()
+		if err = ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		return fetch()
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	case <-s.ctx.Done():
+		return Result{}, ErrUnavailable
+	}
+}
+
 func waitRead(ctx, service context.Context, changed <-chan struct{}, delay time.Duration) error {
 	var ready <-chan time.Time
 	if delay > 0 {
@@ -137,10 +157,13 @@ func waitRead(ctx, service context.Context, changed <-chan struct{}, delay time.
 	}
 }
 
-func (s *Service) CreditRead(ctx context.Context, id string, fetch Fetch) (Result, error) {
-	_, key, err := s.resolve(id)
+func (s *Service) CreditRead(ctx context.Context, id string, validate func(*coreauth.Auth) bool, fetch Fetch) (Result, error) {
+	auth, key, err := s.resolve(id)
 	if err != nil {
 		return Result{}, err
+	}
+	if !validate(auth) {
+		return Result{}, ErrCredential
 	}
 	s.mu.Lock()
 	if s.closed {
@@ -156,13 +179,13 @@ func (s *Service) CreditRead(ctx context.Context, id string, fetch Fetch) (Resul
 	defer stop()
 	return s.coordinatedRead(ctx, key, true, func() (Result, error) {
 		auth, current, err := s.resolve(id)
-		if err != nil || current != key {
+		if err != nil || current != key || !validate(auth) {
 			return Result{}, ErrCredential
 		}
 		result, err := fetch(ctx, auth)
 		after, current, check := s.resolve(id)
 		if check != nil || current != key || !sameReadCredential(auth, after) {
-			return Result{}, ErrCredential
+			return result, ErrCredential
 		}
 		return result, err
 	})

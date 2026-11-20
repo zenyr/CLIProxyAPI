@@ -183,41 +183,20 @@ func (s *Service) lookup(id string) (Result, <-chan struct{}, error) {
 
 func (s *Service) refresh(id, key string, e *entry) {
 	defer s.calls.Done()
-	var r Result
 	var started time.Time
-	var err error
-	select {
-	case s.gate <- struct{}{}:
-		func() {
-			defer func() {
-				<-s.gate
-				if recover() != nil {
-					err = ErrUnavailable
-				}
-			}()
-			var current string
-			_, current, err = s.resolve(id)
-			if err == nil && current != key {
-				err = ErrCredential
-			}
-			if err == nil {
-				r, err = s.coordinatedRead(s.ctx, key, false, func() (Result, error) {
-					currentAuth, currentKey, resolveErr := s.resolve(id)
-					if resolveErr != nil || currentKey != key {
-						return Result{}, ErrCredential
-					}
-					started = s.now()
-					return s.fetch(s.ctx, currentAuth)
-				})
-			}
-			_, current, check := s.resolve(id)
-			if check != nil || current != key {
-				err = ErrCredential
-			}
-		}()
-	case <-s.ctx.Done():
-		err = ErrUnavailable
-	}
+	r, err := s.coordinatedRead(s.ctx, key, false, func() (Result, error) {
+		auth, current, err := s.resolve(id)
+		if err != nil || current != key {
+			return Result{}, ErrCredential
+		}
+		started = s.now()
+		result, err := s.fetch(s.ctx, auth)
+		_, current, check := s.resolve(id)
+		if check != nil || current != key {
+			return result, ErrCredential
+		}
+		return result, err
+	})
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()

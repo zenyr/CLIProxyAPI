@@ -4,8 +4,8 @@ The CLI billing endpoint can publish an active period without a usage percentage
 This overlay queries the same OAuth account through Grok's billing gRPC endpoint
 only when the primary weekly percentage is unknown. It preserves the primary period,
 plan, wallet, and monthly billing fields. The period type and both boundaries
-must match before usage is applied. Product usage is preserved, and nonzero or
-unknown product usage prevents an inferred zero. Failures leave usage unknown.
+must match before usage is applied. Product usage is preserved. Failures leave
+usage unknown.
 
 Only an explicitly published protobuf usage scalar updates the percentage. An
 omitted scalar remains unknown, even when proto3 consumers would default it to

@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { apiClient } from '@/services/api/client';
 import { useAuthStore } from '@/stores';
 import { createTelemetryReadyReceiver } from './telemetryBridge';
+import { fetchTelemetryDocument } from './telemetryDocument';
 
 type Props = { src: string; title: string; className: string };
 
@@ -45,10 +46,7 @@ export function TelemetryFrame({ src, title, className }: Props) {
       if (connectionStatus !== 'connected') return;
       if (url.href !== expected.href) { setError('Telemetry must use the local resource URL.'); return; }
       try {
-        const response = await fetch(url.href, { credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal });
-        if (!response.ok || response.redirected || response.url !== expected.href) throw Error('Telemetry document unavailable.');
-        const html = await response.text();
-        if (html.length > 4 * 1024 * 1024) throw Error('Telemetry document too large.');
+        const html = await fetchTelemetryDocument(expected, controller.signal);
         if (disposed || apiClient.getConnectionRevision() !== revision) return;
         const bootstrap = JSON.stringify({ parentOrigin: origin, nonce: generation }).replace(/</g, '\\u003c');
         const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'";

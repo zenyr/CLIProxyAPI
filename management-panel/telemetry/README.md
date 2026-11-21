@@ -9,8 +9,9 @@ branch and preserves the existing cpa-quota Harness integration. Build with the
 panel's pinned Bun lockfile. Do not patch a
 minified live HTML file or replace the installed panel before integration tests.
 
-The parent fetches only the exact local telemetry HTML URL with credentials
-omitted and redirects rejected. It renders that verified HTML using `srcDoc`
+The parent fetches only the exact local telemetry HTML URL with same-origin cookies
+and redirects rejected. Cookies support an outer authentication gateway and never
+enter the iframe. It renders that verified HTML using `srcDoc`
 inside `sandbox="allow-scripts"`, without `allow-same-origin`. A per-document
 random nonce and parent origin are injected as immutable bootstrap data.
 The child creates its MessageChannel and sends one port with its readiness

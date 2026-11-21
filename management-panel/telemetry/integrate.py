@@ -18,5 +18,5 @@ text = text.replace(branch, '''      ) : resource.pluginID === 'telemetry' ? (
       ) : (
         <iframe''', 1)
 page.write_text(text)
-for name in ('telemetryBridge.ts', 'TelemetryFrame.tsx'):
+for name in ('telemetryBridge.ts', 'telemetryDocument.ts', 'TelemetryFrame.tsx'):
     shutil.copyfile(Path(__file__).with_name(name), page.with_name(name))

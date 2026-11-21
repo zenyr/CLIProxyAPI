@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MoeForge/moego/base64"
 	"github.com/MoeForge/moego/json"
 	"github.com/gin-gonic/gin"
 	xaiauth "github.com/router-for-me/CLIProxyAPI/v8/internal/auth/xai"
@@ -31,20 +32,22 @@ const (
 var antigravityOAuthTokenURL = "https://oauth2.googleapis.com/token"
 
 type apiCallRequest struct {
-	AuthIndexSnake  *string           `json:"auth_index"`
-	AuthIndexCamel  *string           `json:"authIndex"`
-	AuthIndexPascal *string           `json:"AuthIndex"`
-	Method          string            `json:"method"`
-	URL             string            `json:"url"`
-	ProxyURL        string            `json:"proxy_url"`
-	Header          map[string]string `json:"header"`
-	Data            string            `json:"data"`
+	AuthIndexSnake   *string           `json:"auth_index"`
+	AuthIndexCamel   *string           `json:"authIndex"`
+	AuthIndexPascal  *string           `json:"AuthIndex"`
+	Method           string            `json:"method"`
+	URL              string            `json:"url"`
+	ProxyURL         string            `json:"proxy_url"`
+	Header           map[string]string `json:"header"`
+	Data             string            `json:"data"`
+	ResponseEncoding json.RawMessage   `json:"response_encoding"`
 }
 
 type apiCallResponse struct {
-	StatusCode int                 `json:"status_code"`
-	Header     map[string][]string `json:"header"`
-	Body       string              `json:"body"`
+	StatusCode   int                 `json:"status_code"`
+	Header       map[string][]string `json:"header"`
+	Body         string              `json:"body"`
+	BodyEncoding string              `json:"body_encoding,omitempty"`
 }
 
 // APICall makes a generic HTTP request on behalf of the management API caller.
@@ -78,6 +81,7 @@ type apiCallResponse struct {
 //     Example: {"Authorization":"Bearer $TOKEN$"}.
 //     Note: if you need to override the HTTP Host header, set header["Host"].
 //   - data (optional): Raw request body as string (useful for POST/PUT/PATCH).
+//   - response_encoding (v8 only, optional): "base64" preserves binary response bytes.
 //
 // Proxy selection (highest priority first):
 //  1. Request proxy_url (when set, lower-priority proxy settings are ignored)
@@ -88,7 +92,8 @@ type apiCallResponse struct {
 // Response JSON (returned with HTTP 200 when the APICall itself succeeds):
 //   - status_code: Upstream HTTP status code.
 //   - header: Upstream response headers.
-//   - body: Upstream response body as string.
+//   - body: Upstream response body as text, or base64 when requested.
+//   - body_encoding: "base64" when binary response encoding was requested.
 //
 // Example:
 //
@@ -105,6 +110,10 @@ func (h *Handler) APICall(c *gin.Context) {
 	var body apiCallRequest
 	if errBindJSON := c.ShouldBindJSON(&body); errBindJSON != nil {
 		c.JSON(clienterror.HTTPStatusFromErrorOr(errBindJSON, http.StatusBadRequest), gin.H{"error": "invalid body"})
+		return
+	}
+	responseEncoding, validEncoding := apiCallResponseEncoding(c, body)
+	if !validEncoding {
 		return
 	}
 
@@ -233,11 +242,30 @@ func (h *Handler) APICall(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, apiCallResponse{
-		StatusCode: resp.StatusCode,
-		Header:     resp.Header,
-		Body:       string(respBody),
-	})
+	c.JSON(http.StatusOK, encodeAPICallResponse(resp.StatusCode, resp.Header, respBody, responseEncoding))
+}
+
+func apiCallResponseEncoding(c *gin.Context, body apiCallRequest) (string, bool) {
+	var encoding string
+	if c.GetBool(ConfigV8ContextKey) && len(body.ResponseEncoding) > 0 {
+		if errEncoding := json.Unmarshal(body.ResponseEncoding, &encoding); errEncoding != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid response_encoding"})
+			return "", false
+		}
+	}
+	if encoding != "" && encoding != "base64" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported response_encoding"})
+		return "", false
+	}
+	return encoding, true
+}
+
+func encodeAPICallResponse(status int, header http.Header, raw []byte, encoding string) apiCallResponse {
+	body := string(raw)
+	if encoding == "base64" {
+		body = base64.StdEncoding.EncodeToString(raw)
+	}
+	return apiCallResponse{StatusCode: status, Header: header, Body: body, BodyEncoding: encoding}
 }
 
 func firstNonEmptyString(values ...*string) string {

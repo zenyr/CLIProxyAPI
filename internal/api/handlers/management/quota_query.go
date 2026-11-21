@@ -3,7 +3,6 @@ package management
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/gin-gonic/gin"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/quotaquery"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
@@ -83,6 +83,11 @@ func (h *Handler) sharedClaudeUsage(c *gin.Context, body apiCallRequest, a *core
 	if body.Method != "GET" || body.URL != quotaquery.UsageURL || body.Data != "" || body.ProxyURL != "" || a == nil || a.Provider != "claude" {
 		return false
 	}
+	encoding, validEncoding := apiCallResponseEncoding(c, body)
+	if !validEncoding {
+		return true
+	}
+
 	h.mu.Lock()
 	service := h.quotaService
 	h.mu.Unlock()
@@ -111,7 +116,7 @@ func (h *Handler) sharedClaudeUsage(c *gin.Context, body apiCallRequest, a *core
 	if len(raw) == 0 {
 		raw, _ = json.Marshal(map[string]string{"error": "quota_query_unavailable"})
 	}
-	c.JSON(http.StatusOK, apiCallResponse{StatusCode: result.Status, Header: header, Body: string(raw)})
+	c.JSON(http.StatusOK, encodeAPICallResponse(result.Status, header, raw, encoding))
 	return true
 }
 

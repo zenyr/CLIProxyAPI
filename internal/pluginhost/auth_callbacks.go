@@ -112,10 +112,11 @@ func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, err
 	validation := auth.Clone()
 	validation.Metadata = metadata
 	validation.Metadata["access_token"] = token
-	fileDisabled, _ := metadata["disabled"].(bool)
+	fileDisabled, _ := parseBoolValue(metadata["disabled"])
 	disabled := auth.Disabled || auth.Status == coreauth.StatusDisabled || fileDisabled
 	path := strings.TrimSpace(authAttribute(auth, "path"))
-	valid := token != "" && !disabled && validation.HasValidAccessToken(time.Now())
+	expiry, expires := validation.OuterAccessTokenExpirationTime()
+	valid := token != "" && !disabled && (!expires || expiry.After(time.Now()))
 	return marshalRPCResult(rpcHostAuthGetResponse{
 		AccessToken:      token,
 		Provider:         provider,

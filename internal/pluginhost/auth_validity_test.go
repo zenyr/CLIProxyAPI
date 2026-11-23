@@ -23,6 +23,8 @@ func TestHostCredentialValidityUsesCanonicalExpiration(t *testing.T) {
 		{"expiresAt", map[string]any{"expiresAt": "2000-01-01T00:00:00Z"}, coreauth.StatusActive, false},
 		{"disabled status", map[string]any{}, coreauth.StatusDisabled, false},
 		{"disabled on disk", map[string]any{"disabled": true}, coreauth.StatusActive, false},
+		{"disabled string", map[string]any{"disabled": "true"}, coreauth.StatusActive, false},
+		{"nested SIWC does not override outer expiry", map[string]any{"expired": "2000-01-01T00:00:00Z", "use_siwc": true, "siwc": map[string]any{"access_token": "inner", "expired": "9999-01-01T00:00:00Z"}}, coreauth.StatusActive, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			metadata := map[string]any{"type": "claude", "access_token": "synthetic"}

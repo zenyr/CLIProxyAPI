@@ -502,17 +502,9 @@ func closeUnconsumedRequestOnAbort(c *gin.Context) {
 }
 
 func accessAuthMiddleware(manager *sdkaccess.Manager, realtimeError bool) gin.HandlerFunc {
-	return accessAuthMiddlewareWithRequirement(manager, realtimeError, false)
-}
-
-func accessAuthMiddlewareWithRequirement(manager *sdkaccess.Manager, realtimeError, required bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if manager == nil {
-			if required {
-				closeUnconsumedRequestOnAbort(c)
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "API authentication required"})
-				return
-			}
+
 			middleware.CaptureAuthenticatedRequestBody(c)
 			if c.IsAborted() {
 				return
@@ -522,9 +514,7 @@ func accessAuthMiddlewareWithRequirement(manager *sdkaccess.Manager, realtimeErr
 		}
 
 		result, err := manager.Authenticate(c.Request.Context(), c.Request)
-		if required && err == nil && (result == nil || strings.TrimSpace(result.Principal) == "") {
-			err = sdkaccess.NewNoCredentialsError()
-		}
+
 		if err == nil {
 			if result != nil {
 				c.Set("userApiKey", result.Principal)

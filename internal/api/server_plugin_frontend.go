@@ -14,7 +14,7 @@ func (s *Server) pluginFrontendNoRoute(c *gin.Context) {
 	if c.Request.Body != nil {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
 	}
-	accessAuthMiddlewareWithRequirement(s.accessManager, false, true)(c)
+	AuthMiddleware(s.accessManager)(c)
 	if c.IsAborted() {
 		return
 	}

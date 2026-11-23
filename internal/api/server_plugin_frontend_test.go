@@ -75,7 +75,7 @@ func TestPluginFrontendUsesOrdinaryAPIAuthentication(t *testing.T) {
 	}
 }
 
-func TestPluginFrontendRequiresConfiguredAuthentication(t *testing.T) {
+func TestPluginFrontendFollowsKeylessAuthentication(t *testing.T) {
 	host := pluginhost.New()
 	server := newTestServerWithOptions(t, WithPluginHost(host))
 	host.RegisterPluginForTest("artifact", pluginapi.Plugin{SchemaVersion: 6, Capabilities: pluginapi.Capabilities{ManagementAPI: &frontendRouteTestPlugin{}}})
@@ -85,8 +85,8 @@ func TestPluginFrontendRequiresConfiguredAuthentication(t *testing.T) {
 		request := httptest.NewRequest("POST", "/v1/claude/artifacts/fetch", strings.NewReader(`{}`))
 		recorder := httptest.NewRecorder()
 		server.engine.ServeHTTP(recorder, request)
-		if recorder.Code != http.StatusUnauthorized {
-			t.Fatalf("authentication bypass: %d", recorder.Code)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("keyless request rejected: %d", recorder.Code)
 		}
 		server.accessManager = nil
 	}

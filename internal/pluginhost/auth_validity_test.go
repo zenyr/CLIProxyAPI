@@ -137,3 +137,27 @@ func TestHostCanonicalTokenIgnoresCaseAlias(t *testing.T) {
 		t.Fatal("empty identity was accepted")
 	}
 }
+
+func TestHostCanonicalProviderMatchesFileNormalization(t *testing.T) {
+	raw := []byte(`{"type":" ClAuDe ","email":"a@example.com","access_token":"token"}`)
+	path := filepath.Join(t.TempDir(), "credential.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	auth := &coreauth.Auth{ID: "credential.json", FileName: "credential.json", Provider: "claude", Status: coreauth.StatusActive, Metadata: map[string]any{}, Attributes: map[string]string{"path": path}}
+	auth.EnsureIndex()
+	host := New()
+	host.SetAuthManager(coreauth.NewManager(nil, nil, nil))
+	if _, err := host.currentAuthManager().Register(context.Background(), auth); err != nil {
+		t.Fatal(err)
+	}
+	request, _ := json.Marshal(rpcHostAuthGetRequest{AuthIndex: auth.Index})
+	rawResponse, err := host.callHostAuthGet(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := decodeRPCEnvelope[rpcHostAuthGetResponse](rawResponse)
+	if err != nil || response.Provider != "claude" || !response.AccessTokenValid {
+		t.Fatal("provider normalization differed from file loader")
+	}
+}

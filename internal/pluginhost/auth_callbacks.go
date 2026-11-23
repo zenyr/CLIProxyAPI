@@ -109,6 +109,7 @@ func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, err
 	token, _ := metadata["access_token"].(string)
 	token = strings.TrimSpace(token)
 	provider, _ := metadata["type"].(string)
+	provider = strings.ToLower(strings.TrimSpace(provider))
 	validation := auth.Clone()
 	validation.Metadata = metadata
 	validation.Metadata["access_token"] = token

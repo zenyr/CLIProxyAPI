@@ -39,3 +39,16 @@ func TestFrontendRouteDispatchAndRemoval(t *testing.T) {
 		t.Fatal("removed plugin retained route")
 	}
 }
+
+func TestFrontendEmptyResultIsUnavailable(t *testing.T) {
+	handler := managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		return pluginapi.ManagementResponse{}, nil
+	})
+	host := newHostWithRecords(capabilityRecord{id: "empty", plugin: pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: frontendPlugin{routes: []pluginapi.FrontendRoute{{Method: "POST", Path: "/v1/empty", Handler: handler}}}}}})
+	host.RegisterManagementRoutes(context.Background(), nil)
+	recorder := httptest.NewRecorder()
+	host.ServeFrontendHTTP(recorder, httptest.NewRequest("POST", "/v1/empty", nil))
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("empty result returned %d", recorder.Code)
+	}
+}

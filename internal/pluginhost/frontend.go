@@ -82,6 +82,10 @@ func (h *Host) ServeFrontendHTTP(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, "plugin request failed", http.StatusBadGateway)
 		return true
 	}
+	if response.StatusCode == 0 && len(response.Body) == 0 {
+		http.Error(w, "plugin unavailable", http.StatusServiceUnavailable)
+		return true
+	}
 	for key, values := range response.Headers {
 		for _, value := range values {
 			w.Header().Add(key, value)

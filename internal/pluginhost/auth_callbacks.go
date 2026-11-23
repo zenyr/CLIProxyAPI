@@ -28,6 +28,8 @@ type rpcHostAuthListResponse struct {
 }
 
 type rpcHostAuthGetResponse struct {
+	AccessToken      string          `json:"access_token,omitempty"`
+	Provider         string          `json:"provider,omitempty"`
 	IdentityChanged  bool            `json:"identity_changed,omitempty"`
 	AccessTokenValid bool            `json:"access_token_valid"`
 	Disabled         bool            `json:"disabled"`
@@ -95,19 +97,29 @@ func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, err
 	if err := json.Unmarshal(rawJSON, &metadata); err != nil {
 		return nil, fmt.Errorf("decode credential validity: %w", err)
 	}
+	if metadata == nil {
+		return nil, fmt.Errorf("credential payload must be an object")
+	}
 	if req.ExpectedEmail != nil {
 		email, _ := metadata["email"].(string)
-		if !strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(*req.ExpectedEmail)) {
+		if strings.TrimSpace(*req.ExpectedEmail) == "" || !strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(*req.ExpectedEmail)) {
 			return marshalRPCResult(rpcHostAuthGetResponse{AuthIndex: authIndex, IdentityChanged: true})
 		}
 	}
+	token, _ := metadata["access_token"].(string)
+	token = strings.TrimSpace(token)
+	provider, _ := metadata["type"].(string)
 	validation := auth.Clone()
 	validation.Metadata = metadata
+	validation.Metadata["access_token"] = token
 	fileDisabled, _ := metadata["disabled"].(bool)
 	disabled := auth.Disabled || auth.Status == coreauth.StatusDisabled || fileDisabled
 	path := strings.TrimSpace(authAttribute(auth, "path"))
+	valid := token != "" && !disabled && validation.HasValidAccessToken(time.Now())
 	return marshalRPCResult(rpcHostAuthGetResponse{
-		AccessTokenValid: !disabled && validation.HasValidAccessToken(time.Now()),
+		AccessToken:      token,
+		Provider:         provider,
+		AccessTokenValid: valid,
 		Disabled:         disabled,
 		AuthIndex:        authIndex,
 		Name:             name,

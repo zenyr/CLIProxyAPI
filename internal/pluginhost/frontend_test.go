@@ -332,3 +332,61 @@ func TestLatestRegistrationWinsWithinSameSnapshot(t *testing.T) {
 		t.Fatalf("older registration won: %s", rec.Body.String())
 	}
 }
+
+type changingRouteRegistrar struct {
+	enabled bool
+	handler pluginapi.ManagementHandler
+}
+
+func (p *changingRouteRegistrar) RegisterManagement(context.Context, pluginapi.ManagementRegistrationRequest) (pluginapi.ManagementRegistrationResponse, error) {
+	if !p.enabled {
+		return pluginapi.ManagementRegistrationResponse{}, nil
+	}
+	return pluginapi.ManagementRegistrationResponse{FrontendRoutes: []pluginapi.FrontendRoute{{Method: "POST", Path: "/v1/change", Handler: p.handler}}}, nil
+}
+
+func TestReregisteredRouteRemovedWhileBodyRead(t *testing.T) {
+	registrar := &changingRouteRegistrar{enabled: true, handler: managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		t.Error("removed route handler ran")
+		return pluginapi.ManagementResponse{}, nil
+	})}
+	host := newHostWithRecords(capabilityRecord{id: "change", plugin: pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: registrar}}})
+	host.RegisterManagementRoutes(context.Background(), nil)
+	started, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	req := httptest.NewRequest("POST", "/v1/change", nil)
+	req.Body = pausedRequestBody{started: started, resume: resume}
+	rec := httptest.NewRecorder()
+	go func() { defer close(done); host.ServeFrontendHTTP(rec, req) }()
+	<-started
+	registrar.enabled = false
+	host.RegisterManagementRoutes(context.Background(), nil)
+	close(resume)
+	<-done
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("removed route returned %d", rec.Code)
+	}
+}
+
+func TestFrontendAdmissionRejectsReplacedLoadedOwner(t *testing.T) {
+	handler := managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		t.Error("replaced owner executed")
+		return pluginapi.ManagementResponse{}, nil
+	})
+	host := New()
+	host.RegisterPluginForTest("replace", pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: frontendPlugin{routes: []pluginapi.FrontendRoute{{Method: "POST", Path: "/v1/replace", Handler: handler}}}}})
+	host.RegisterManagementRoutes(context.Background(), nil)
+	started, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	request := httptest.NewRequest("POST", "/v1/replace", nil)
+	request.Body = pausedRequestBody{started: started, resume: resume}
+	recorder := httptest.NewRecorder()
+	go func() { defer close(done); host.ServeFrontendHTTP(recorder, request) }()
+	<-started
+	host.mu.Lock()
+	host.loaded["replace"] = &loadedPlugin{id: "replace"}
+	host.mu.Unlock()
+	close(resume)
+	<-done
+	if recorder.Code != 404 {
+		t.Fatalf("replaced owner returned %d", recorder.Code)
+	}
+}

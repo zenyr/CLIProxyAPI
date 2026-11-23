@@ -1102,6 +1102,10 @@ type HostAuthGetRequest struct {
 
 // HostAuthGetResponse returns credential JSON resolved by auth index.
 type HostAuthGetResponse struct {
+	// AccessToken is the exact normalized token covered by AccessTokenValid.
+	AccessToken string `json:"access_token,omitempty"`
+	// Provider is the case-sensitive provider type in the returned physical JSON.
+	Provider string `json:"provider,omitempty"`
 	// IdentityChanged reports that no credential payload was returned due to an identity mismatch.
 	IdentityChanged bool `json:"identity_changed,omitempty"`
 	// AccessTokenValid reports the host validity check for the returned access token.

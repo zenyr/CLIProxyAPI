@@ -97,3 +97,41 @@ func TestHostAuthListIncludesUnavailableIdentitiesOnRequest(t *testing.T) {
 		t.Fatal("unavailable identity hidden from explicit selection")
 	}
 }
+
+func TestHostCanonicalTokenIgnoresCaseAlias(t *testing.T) {
+	raw := []byte(`{"type":"claude","email":"a@example.com","access_token":" valid-lower ","ACCESS_TOKEN":"unverified-upper"}`)
+	path := filepath.Join(t.TempDir(), "credential.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	auth := &coreauth.Auth{ID: "credential.json", FileName: "credential.json", Provider: "claude", Status: coreauth.StatusActive, Metadata: map[string]any{}, Attributes: map[string]string{"path": path}}
+	auth.EnsureIndex()
+	host := New()
+	host.SetAuthManager(coreauth.NewManager(nil, nil, nil))
+	if _, err := host.currentAuthManager().Register(context.Background(), auth); err != nil {
+		t.Fatal(err)
+	}
+	email := "a@example.com"
+	request, _ := json.Marshal(rpcHostAuthGetRequest{AuthIndex: auth.Index, ExpectedEmail: &email})
+	rawResponse, err := host.callHostAuthGet(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := decodeRPCEnvelope[rpcHostAuthGetResponse](rawResponse)
+	if err != nil || !response.AccessTokenValid || response.AccessToken != "valid-lower" || response.Provider != "claude" {
+		t.Fatal("canonical token did not match validation")
+	}
+	if err := os.WriteFile(path, []byte(`{"type":"claude","access_token":"no-email"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	email = ""
+	request, _ = json.Marshal(rpcHostAuthGetRequest{AuthIndex: auth.Index, ExpectedEmail: &email})
+	rawResponse, err = host.callHostAuthGet(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err = decodeRPCEnvelope[rpcHostAuthGetResponse](rawResponse)
+	if err != nil || !response.IdentityChanged || response.AccessToken != "" {
+		t.Fatal("empty identity was accepted")
+	}
+}

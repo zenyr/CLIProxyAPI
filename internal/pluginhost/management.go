@@ -27,6 +27,7 @@ type managementRouteRecord struct {
 	route         pluginapi.ManagementRoute
 	snapshot      *Snapshot
 	owner         *loadedPlugin
+	generation    uint64
 }
 
 type resourceRouteRecord struct {
@@ -116,6 +117,10 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 			h.mu.Unlock()
 			return
 		}
+	}
+	for key, record := range nextFrontend {
+		record.generation = registration
+		nextFrontend[key] = record
 	}
 	h.frontendRoutes = nextFrontend
 	h.managementRoutes = nextRoutes

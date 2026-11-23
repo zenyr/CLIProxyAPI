@@ -211,3 +211,66 @@ func TestOlderRegistrationCannotReplaceNewSnapshot(t *testing.T) {
 		t.Fatalf("old registration replaced active route: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+type delayedPanicRegistrar struct {
+	entered chan struct{}
+	resume  chan struct{}
+}
+
+func (p delayedPanicRegistrar) RegisterManagement(context.Context, pluginapi.ManagementRegistrationRequest) (pluginapi.ManagementRegistrationResponse, error) {
+	close(p.entered)
+	<-p.resume
+	panic("old registrar")
+}
+
+func TestOldRegistrarPanicDoesNotFuseReplacement(t *testing.T) {
+	entered, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	host := newHostWithRecords(capabilityRecord{id: "replace", plugin: pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: delayedPanicRegistrar{entered: entered, resume: resume}}}})
+	go func() { defer close(done); host.RegisterManagementRoutes(context.Background(), nil) }()
+	<-entered
+	host.ApplyConfig(context.Background(), &config.Config{})
+	installReplacementRoute(host)
+	close(resume)
+	<-done
+	assertReplacementRoute(t, host)
+}
+
+func TestOldHandlerPanicDoesNotFuseReplacement(t *testing.T) {
+	entered, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	handler := managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		close(entered)
+		<-resume
+		panic("old handler")
+	})
+	host := newHostWithRecords(capabilityRecord{id: "replace", plugin: pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: frontendPlugin{routes: []pluginapi.FrontendRoute{{Method: "GET", Path: "/v1/replaced", Handler: handler}}}}}})
+	host.RegisterManagementRoutes(context.Background(), nil)
+	go func() {
+		defer close(done)
+		host.ServeFrontendHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/v1/replaced", nil))
+	}()
+	<-entered
+	host.ApplyConfig(context.Background(), &config.Config{})
+	installReplacementRoute(host)
+	close(resume)
+	<-done
+	assertReplacementRoute(t, host)
+}
+
+func installReplacementRoute(host *Host) {
+	handler := managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		return pluginapi.ManagementResponse{Body: []byte("replacement")}, nil
+	})
+	host.RegisterPluginForTest("replace", pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: frontendPlugin{routes: []pluginapi.FrontendRoute{{Method: "GET", Path: "/v1/replaced", Handler: handler}}}}})
+	host.RegisterManagementRoutes(context.Background(), nil)
+}
+
+func assertReplacementRoute(t *testing.T, host *Host) {
+	t.Helper()
+	if host.isPluginFused("replace") {
+		t.Fatal("old panic fused the replacement")
+	}
+	rec := httptest.NewRecorder()
+	if !host.ServeFrontendHTTP(rec, httptest.NewRequest("GET", "/v1/replaced", nil)) || rec.Body.String() != "replacement" {
+		t.Fatalf("replacement unavailable: %s", rec.Body.String())
+	}
+}

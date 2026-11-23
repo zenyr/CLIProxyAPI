@@ -95,10 +95,18 @@ func (h *Host) currentUsagePlugin(pluginID string) pluginapi.UsagePlugin {
 }
 
 func (h *Host) fusePlugin(id, method string, recovered any) {
+	h.fusePluginSnapshot(id, method, recovered, nil)
+}
+
+func (h *Host) fusePluginSnapshot(id, method string, recovered any, expected *Snapshot) {
 	if h == nil {
 		return
 	}
 	h.mu.Lock()
+	if expected != nil && h.snapshot.Load() != expected {
+		h.mu.Unlock()
+		return
+	}
 	h.fused[id] = fmt.Sprintf("%s panic: %v", method, recovered)
 	h.mu.Unlock()
 	thinking.UnregisterPluginProviders(id)

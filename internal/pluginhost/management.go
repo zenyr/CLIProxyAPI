@@ -25,6 +25,7 @@ type managementRouteRecord struct {
 	version       string
 	schemaVersion uint32
 	route         pluginapi.ManagementRoute
+	snapshot      *Snapshot
 }
 
 type resourceRouteRecord struct {
@@ -32,6 +33,7 @@ type resourceRouteRecord struct {
 	path     string
 	version  string
 	route    pluginapi.ResourceRoute
+	snapshot *Snapshot
 }
 
 // RegisterManagementRoutes rebuilds the plugin-owned Management API and resource route tables.
@@ -40,7 +42,7 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 		return
 	}
 
-	snapshot := h.snapshot.Load()
+	snapshot, _ := h.snapshot.Load().(*Snapshot)
 	nextRoutes := make(map[string]managementRouteRecord)
 	nextFrontend := make(map[string]managementRouteRecord)
 	nextResources := make(map[string]resourceRouteRecord)
@@ -49,13 +51,13 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 		if plugin == nil || h.isPluginFused(record.id) {
 			continue
 		}
-		resp, errRegister := h.callManagementRegistrar(ctx, record, plugin)
+		resp, errRegister := h.callManagementRegistrar(ctx, record, plugin, snapshot)
 		if errRegister != nil {
 			log.Warnf("pluginhost: management registrar %s failed: %v", record.id, errRegister)
 			continue
 		}
 
-		registerFrontendRoutes(nextFrontend, reserved, record, resp.FrontendRoutes)
+		registerFrontendRoutes(nextFrontend, reserved, record, resp.FrontendRoutes, snapshot)
 
 		for _, item := range resp.Routes {
 			method, path, okRoute := normalizeManagementRoute(item)
@@ -64,7 +66,7 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 				continue
 			}
 			if routeDeclaresLegacyMenuResource(method, item) {
-				if !registerResourceRoute(nextResources, record, resourceRouteFromManagementRoute(item)) {
+				if !registerResourceRoute(nextResources, record, resourceRouteFromManagementRoute(item), snapshot) {
 					log.Warnf("pluginhost: plugin %s declared invalid resource route %s", record.id, item.Path)
 				}
 				continue
@@ -85,12 +87,13 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 				path:          record.path,
 				version:       record.version,
 				schemaVersion: record.plugin.SchemaVersion,
+				snapshot:      snapshot,
 				route:         item,
 			}
 		}
 
 		for _, item := range resp.Resources {
-			if !registerResourceRoute(nextResources, record, item) {
+			if !registerResourceRoute(nextResources, record, item, snapshot) {
 				log.Warnf("pluginhost: plugin %s declared invalid resource route %s", record.id, item.Path)
 			}
 		}
@@ -107,13 +110,13 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 	h.mu.Unlock()
 }
 
-func (h *Host) callManagementRegistrar(ctx context.Context, record capabilityRecord, plugin pluginapi.ManagementAPI) (resp pluginapi.ManagementRegistrationResponse, err error) {
+func (h *Host) callManagementRegistrar(ctx context.Context, record capabilityRecord, plugin pluginapi.ManagementAPI, snapshot *Snapshot) (resp pluginapi.ManagementRegistrationResponse, err error) {
 	if h == nil || plugin == nil || h.isPluginFused(record.id) || !h.recordCurrent(record) {
 		return pluginapi.ManagementRegistrationResponse{}, nil
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			h.fusePlugin(record.id, "ManagementAPI.RegisterManagement", recovered)
+			h.fusePluginSnapshot(record.id, "ManagementAPI.RegisterManagement", recovered, snapshot)
 			resp = pluginapi.ManagementRegistrationResponse{}
 			err = fmt.Errorf("management registrar panic: %v", recovered)
 		}
@@ -180,7 +183,7 @@ func resourceRouteFromManagementRoute(item pluginapi.ManagementRoute) pluginapi.
 	}
 }
 
-func registerResourceRoute(routes map[string]resourceRouteRecord, record capabilityRecord, item pluginapi.ResourceRoute) bool {
+func registerResourceRoute(routes map[string]resourceRouteRecord, record capabilityRecord, item pluginapi.ResourceRoute, snapshot *Snapshot) bool {
 	path, okRoute := normalizeResourceRoute(record.id, item)
 	if !okRoute {
 		return false
@@ -196,6 +199,7 @@ func registerResourceRoute(routes map[string]resourceRouteRecord, record capabil
 		path:     record.path,
 		version:  record.version,
 		route:    item,
+		snapshot: snapshot,
 	}
 	return true
 }
@@ -310,7 +314,7 @@ func (h *Host) callManagementHandler(ctx context.Context, record managementRoute
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			h.fusePlugin(record.pluginID, "ManagementHandler.HandleManagement", recovered)
+			h.fusePluginSnapshot(record.pluginID, "ManagementHandler.HandleManagement", recovered, record.snapshot)
 			resp = pluginapi.ManagementResponse{}
 			err = fmt.Errorf("management handler panic: %v", recovered)
 		}
@@ -336,7 +340,7 @@ func (h *Host) callResourceHandler(ctx context.Context, record resourceRouteReco
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			h.fusePlugin(record.pluginID, "ResourceHandler.HandleManagement", recovered)
+			h.fusePluginSnapshot(record.pluginID, "ResourceHandler.HandleManagement", recovered, record.snapshot)
 			resp = pluginapi.ManagementResponse{}
 			err = fmt.Errorf("resource handler panic: %v", recovered)
 		}

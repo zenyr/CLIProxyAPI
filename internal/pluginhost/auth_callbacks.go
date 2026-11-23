@@ -93,7 +93,8 @@ func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, err
 	}
 	validation := auth.Clone()
 	validation.Metadata = metadata
-	disabled := auth.Disabled || auth.Status == coreauth.StatusDisabled
+	fileDisabled, _ := metadata["disabled"].(bool)
+	disabled := auth.Disabled || auth.Status == coreauth.StatusDisabled || fileDisabled
 	path := strings.TrimSpace(authAttribute(auth, "path"))
 	return marshalRPCResult(rpcHostAuthGetResponse{
 		AccessTokenValid: !disabled && validation.HasValidAccessToken(time.Now()),

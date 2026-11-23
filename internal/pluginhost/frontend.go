@@ -14,7 +14,7 @@ import (
 
 const frontendBasePath = "/v1"
 
-func registerFrontendRoutes(routes map[string]managementRouteRecord, reserved map[string]struct{}, record capabilityRecord, items []pluginapi.FrontendRoute) {
+func registerFrontendRoutes(routes map[string]managementRouteRecord, reserved map[string]struct{}, record capabilityRecord, items []pluginapi.FrontendRoute, snapshot *Snapshot) {
 	for _, item := range items {
 		method, routePath, ok := normalizeFrontendRoute(item)
 		if !ok {
@@ -32,6 +32,7 @@ func registerFrontendRoutes(routes map[string]managementRouteRecord, reserved ma
 		routes[key] = managementRouteRecord{
 			pluginID: record.id, path: record.path, version: record.version,
 			schemaVersion: record.plugin.SchemaVersion,
+			snapshot:      snapshot,
 			route:         pluginapi.ManagementRoute{Method: method, Path: routePath, Handler: item.Handler},
 		}
 	}

@@ -22,6 +22,7 @@ func TestHostCredentialValidityUsesCanonicalExpiration(t *testing.T) {
 		{"expires_at", map[string]any{"expires_at": 946684800}, coreauth.StatusActive, false},
 		{"expiresAt", map[string]any{"expiresAt": "2000-01-01T00:00:00Z"}, coreauth.StatusActive, false},
 		{"disabled status", map[string]any{}, coreauth.StatusDisabled, false},
+		{"disabled on disk", map[string]any{"disabled": true}, coreauth.StatusActive, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			metadata := map[string]any{"type": "claude", "access_token": "synthetic"}

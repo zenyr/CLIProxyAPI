@@ -65,3 +65,11 @@ func TestHTTPOperationWaitRejectsOtherInstance(t *testing.T) {
 		t.Fatal("other instance claimed cancellation operation")
 	}
 }
+
+func TestHTTPOperationWaitRejectsWhitespaceIDs(t *testing.T) {
+	for _, payload := range []string{`{"operation_id":" ","host_callback_id":" "}`, `{"operation_id":"1","host_callback_id":"\t"}`, `{"operation_id":"\n","host_callback_id":"1"}`} {
+		if _, err := New().callHostHTTPOperationWait(context.Background(), []byte(payload)); err == nil {
+			t.Fatal("whitespace ID accepted")
+		}
+	}
+}

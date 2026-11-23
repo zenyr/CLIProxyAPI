@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -186,5 +187,65 @@ func TestArtifactAvailabilityClearsElapsedCooldown(t *testing.T) {
 	auth.NextRetryAfter = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 	if !host.buildHostAuthFileEntry(auth, true).Unavailable {
 		t.Fatal("active cooldown ignored")
+	}
+}
+
+func TestArtifactAvailabilityUsesNativeModelessRules(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credential.json")
+	if err := os.WriteFile(path, []byte(`{"type":"claude"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	host := New()
+	for _, tc := range []struct {
+		name               string
+		unavailable, quota bool
+		retry, recover     time.Time
+		want               bool
+	}{
+		{"indefinite", true, false, time.Time{}, time.Time{}, true},
+		{"quota", false, true, time.Time{}, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), true},
+		{"elapsed", true, false, time.Unix(1, 0), time.Time{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := &coreauth.Auth{ID: "one", Provider: "claude", Status: coreauth.StatusActive, Unavailable: tc.unavailable, NextRetryAfter: tc.retry, Quota: coreauth.QuotaState{Exceeded: tc.quota, NextRecoverAt: tc.recover}, Attributes: map[string]string{"path": path}}
+			entry := host.buildHostAuthFileEntry(auth, true)
+			if entry == nil || entry.Unavailable != tc.want {
+				t.Fatalf("availability did not match modeless policy: %+v", entry)
+			}
+		})
+	}
+}
+
+func TestCanceledCredentialCallbackScope(t *testing.T) {
+	host := New()
+	ctx, cancel := context.WithCancel(context.Background())
+	instance := &hostCallbackInstance{}
+	callback, closeCallback := host.openCallbackContextForPluginInstance(ctx, "artifact", instance)
+	defer closeCallback()
+	caller := withHostCallbackIdentity(context.Background(), "artifact", instance)
+	cancel()
+	request, _ := json.Marshal(map[string]string{"host_callback_id": callback, "auth_index": "one"})
+	if _, err := host.callHostAuthList(caller, request); err == nil {
+		t.Fatal("canceled list scope accepted")
+	}
+	if _, err := host.callHostAuthGet(caller, request); err == nil {
+		t.Fatal("canceled credential scope accepted")
+	}
+}
+
+func TestHostCancellationKeepsItsRPCCode(t *testing.T) {
+	_, err := decodeRPCEnvelope[struct{}](marshalHostCallbackError(context.Canceled))
+	var rpcErr rpcError
+	if !errors.As(err, &rpcErr) || rpcErr.Code != "request_canceled" {
+		t.Fatalf("cancellation code lost: %v", err)
+	}
+}
+
+func TestClosedCredentialInstanceReportsCancellation(t *testing.T) {
+	instance := &hostCallbackInstance{}
+	instance.closed.Store(true)
+	_, err := New().callFromPlugin(withHostCallbackIdentity(context.Background(), "artifact", instance), "host.auth.list", nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("closed instance lost cancellation: %v", err)
 	}
 }

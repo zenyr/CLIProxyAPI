@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -142,6 +143,9 @@ func hostCallbackPluginIDFromContext(ctx context.Context) string {
 
 func (h *Host) callFromPlugin(ctx context.Context, method string, request []byte) ([]byte, error) {
 	if instance := hostCallbackInstanceFromContext(ctx); instance != nil && instance.closed.Load() {
+		if method == pluginabi.MethodHostAuthList || method == pluginabi.MethodHostAuthGet {
+			return nil, context.Canceled
+		}
 		return nil, fmt.Errorf("host plugin callback instance is closed")
 	}
 	switch method {
@@ -547,4 +551,11 @@ func (h *Host) callHostLog(ctx context.Context, request []byte) ([]byte, error) 
 		entry.Debug(message)
 	}
 	return marshalRPCResult(rpcEmptyResponse{})
+}
+
+func marshalHostCallbackError(err error) []byte {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return marshalRPCError("request_canceled", "host request canceled", 499)
+	}
+	return marshalRPCError("host_call_failed", err.Error(), clienterror.HTTPStatusFromError(err))
 }

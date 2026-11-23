@@ -1089,11 +1089,15 @@ type HostAuthFileEntry struct {
 
 // HostAuthListRequest controls visibility of unavailable identity records.
 type HostAuthListRequest struct {
-	IncludeUnavailable bool `json:"include_unavailable,omitempty"`
+	// HostCallbackID binds reads to the calling request scope.
+	HostCallbackID     string `json:"host_callback_id,omitempty"`
+	IncludeUnavailable bool   `json:"include_unavailable,omitempty"`
 }
 
 // HostAuthGetRequest asks the host for credential JSON by auth index.
 type HostAuthGetRequest struct {
+	// HostCallbackID binds reads to the calling request scope.
+	HostCallbackID string `json:"host_callback_id,omitempty"`
 	// ExpectedEmail rejects a changed physical account identity when supplied.
 	ExpectedEmail *string `json:"expected_email,omitempty"`
 	// AuthIndex identifies the credential index.

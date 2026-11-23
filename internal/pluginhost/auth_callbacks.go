@@ -19,8 +19,9 @@ import (
 )
 
 type rpcHostAuthGetRequest struct {
-	ExpectedEmail *string `json:"expected_email,omitempty"`
-	AuthIndex     string  `json:"auth_index"`
+	HostCallbackID string  `json:"host_callback_id,omitempty"`
+	ExpectedEmail  *string `json:"expected_email,omitempty"`
+	AuthIndex      string  `json:"auth_index"`
 }
 
 type rpcHostAuthListResponse struct {
@@ -59,35 +60,66 @@ func (h *Host) currentAuthManager() *coreauth.Manager {
 }
 
 func (h *Host) callHostAuthList(ctx context.Context, request []byte) ([]byte, error) {
-	_ = ctx
 	var req struct {
-		IncludeUnavailable bool `json:"include_unavailable"`
+		HostCallbackID     string `json:"host_callback_id,omitempty"`
+		IncludeUnavailable bool   `json:"include_unavailable"`
 	}
 	if len(bytesTrimSpace(request)) > 0 {
 		if err := json.Unmarshal(request, &req); err != nil {
 			return nil, fmt.Errorf("decode host auth list request: %w", err)
 		}
 	}
+	scope, err := h.acquireHostHTTPOperation(ctx, req.HostCallbackID, "")
+	if err != nil {
+		if req.HostCallbackID != "" {
+			return nil, context.Canceled
+		}
+		return nil, err
+	}
+	defer scope.finish()
+	if err := scope.ctx.Err(); err != nil {
+		return nil, err
+	}
 	entries, err := h.listAuthFiles(req.IncludeUnavailable)
+	if err := scope.ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err != nil {
 		return nil, err
 	}
-	return marshalRPCResult(rpcHostAuthListResponse{Files: entries})
+	return marshalScopedAuthResult(scope.ctx, rpcHostAuthListResponse{Files: entries})
 }
 
 func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, error) {
-	_ = ctx
 	var req rpcHostAuthGetRequest
 	if errUnmarshal := json.Unmarshal(request, &req); errUnmarshal != nil {
 		return nil, fmt.Errorf("decode host auth get request: %w", errUnmarshal)
+	}
+	scope, err := h.acquireHostHTTPOperation(ctx, req.HostCallbackID, "")
+	if err != nil {
+		if req.HostCallbackID != "" {
+			return nil, context.Canceled
+		}
+		return nil, err
+	}
+	defer scope.finish()
+	ctx = scope.ctx
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	authIndex := strings.TrimSpace(req.AuthIndex)
 	if authIndex == "" {
 		return nil, fmt.Errorf("auth_index is required")
 	}
-	auth, rawJSON, errGet := h.authPhysicalJSONByIndex(authIndex)
+	auth, rawJSON, errGet := h.authPhysicalJSONByIndexContext(ctx, authIndex)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if errGet != nil {
 		return nil, errGet
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	name := strings.TrimSpace(auth.FileName)
 	if name == "" {
@@ -103,7 +135,7 @@ func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, err
 	if req.ExpectedEmail != nil {
 		email, _ := metadata["email"].(string)
 		if strings.TrimSpace(*req.ExpectedEmail) == "" || !strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(*req.ExpectedEmail)) {
-			return marshalRPCResult(rpcHostAuthGetResponse{AuthIndex: authIndex, IdentityChanged: true})
+			return marshalScopedAuthResult(ctx, rpcHostAuthGetResponse{AuthIndex: authIndex, IdentityChanged: true})
 		}
 	}
 	token, _ := metadata["access_token"].(string)
@@ -118,7 +150,10 @@ func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, err
 	path := strings.TrimSpace(authAttribute(auth, "path"))
 	expiry, expires := validation.OuterAccessTokenExpirationTime()
 	valid := token != "" && !disabled && (!expires || expiry.After(time.Now()))
-	return marshalRPCResult(rpcHostAuthGetResponse{
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return marshalScopedAuthResult(ctx, rpcHostAuthGetResponse{
 		AccessToken:      token,
 		Provider:         provider,
 		AccessTokenValid: valid,
@@ -353,6 +388,13 @@ func (h *Host) authByIndex(authIndex string) (*coreauth.Auth, error) {
 }
 
 func (h *Host) authPhysicalJSONByIndex(authIndex string) (*coreauth.Auth, []byte, error) {
+	return h.authPhysicalJSONByIndexContext(context.Background(), authIndex)
+}
+
+func (h *Host) authPhysicalJSONByIndexContext(ctx context.Context, authIndex string) (*coreauth.Auth, []byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	auth, errGet := h.authByIndex(authIndex)
 	if errGet != nil {
 		return nil, nil, errGet
@@ -361,7 +403,7 @@ func (h *Host) authPhysicalJSONByIndex(authIndex string) (*coreauth.Auth, []byte
 	if path == "" {
 		return nil, nil, fmt.Errorf("auth file path not found for auth_index %s", authIndex)
 	}
-	data, errRead := os.ReadFile(path)
+	data, errRead := readAuthFileContext(ctx, path)
 	if errRead != nil {
 		if os.IsNotExist(errRead) {
 			return nil, nil, fmt.Errorf("auth file not found for auth_index %s", authIndex)
@@ -764,7 +806,7 @@ func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth, includeUnavailable ..
 		RecentRequests: hostRecentRequests(auth),
 	}
 	if keepUnavailable {
-		entry.Unavailable = auth.Unavailable && auth.NextRetryAfter.After(time.Now())
+		entry.Unavailable = !coreauth.IsAuthAvailableForModel(auth, "", time.Now())
 		if path == "" {
 			entry.Unavailable = true
 		}

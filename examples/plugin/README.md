@@ -185,43 +185,10 @@ When building prebuilt `c-shared` plugin release artifacts on CI runners for dis
 
 Menu resources returned by `management.register` through the `resources` field are exposed by CPA under `/v0/resource/plugins/<pluginID>/...`. Authenticated plugin Management API routes remain under `/v0/management/...`.
 
-## Frontend API routes
+## Ordinary API-key routes
 
-A plugin with `management_api` capability can register `frontend_routes` in the
-`management.register` response. The host advertises support with
-`FrontendBasePath: "/v1"` in the registration request. Each route has `Method`
-and `Path` fields, and dispatch uses `management.handle` with the existing
-request and response envelopes.
-
-```json
-{"frontend_routes":[{"Method":"POST","Path":"/v1/claude/artifacts/fetch"}]}
-```
-
-Frontend routes use the same API authentication as ordinary `/v1` requests.
-They do not require a management key or enabled management endpoints. Routes
-must be exact absolute paths under `/v1/`, without wildcards, parameters, query
-strings, or traversal. Native routes take precedence, followed by plugin
-priority. Requests are limited to 1 MiB. Disabling or unloading a plugin removes
-its frontend routes.
-
-In-process plugins return `FrontendRoutes` from `ManagementRegistrationResponse`
-and set each `FrontendRoute.Handler`. Shared-library plugins must check
-`FrontendBasePath` before registering frontend routes on older hosts. Use
-schema version 6 or later to preserve HTML inside JSON response strings.
-
-Frontend routes require a nonempty authenticated principal even when ordinary
-native API routes allow operation without configured auth providers. Unknown
-frontend paths retain the native 404 behavior. Frontend requests always carry
-`ManagementAuthenticated: false`; management requests retain `true`.
-
-The registration request also advertises `HTTPOperationWait: true`.
-A plugin doing its own network I/O can open `host.http.operation_open`, then
-wait concurrently using `host.http.operation_wait` with the same
-`host_callback_id` and `operation_id`. The wait finishes when the request is
-canceled, the plugin instance is removed, or `host.http.cancel` is called.
-The plugin must cancel and join its wait before returning, and propagate that
-signal into its own network context. Operations remain scoped to one plugin
-instance and request.
-
-`host.http.operation_wait` claims its operation ID; that same ID cannot also
-be used for `host.http.do` or `host.http.do_stream`.
+`management.register` may return `frontend_routes` with exact `/v1/` paths.
+The host authenticates these routes with ordinary API keys and dispatches them
+through `management.handle`. It advertises `FrontendBasePath` and
+`HTTPOperationWait` in registration. `host.http.operation_wait` waits for
+cancellation of an operation opened in the request's `host_callback_id` scope.

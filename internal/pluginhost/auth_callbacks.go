@@ -19,9 +19,7 @@ import (
 )
 
 type rpcHostAuthGetRequest struct {
-	HostCallbackID string  `json:"host_callback_id,omitempty"`
-	ExpectedEmail  *string `json:"expected_email,omitempty"`
-	AuthIndex      string  `json:"auth_index"`
+	AuthIndex string `json:"auth_index"`
 }
 
 type rpcHostAuthListResponse struct {
@@ -29,15 +27,10 @@ type rpcHostAuthListResponse struct {
 }
 
 type rpcHostAuthGetResponse struct {
-	AccessToken      string          `json:"access_token,omitempty"`
-	Provider         string          `json:"provider,omitempty"`
-	IdentityChanged  bool            `json:"identity_changed,omitempty"`
-	AccessTokenValid bool            `json:"access_token_valid"`
-	Disabled         bool            `json:"disabled"`
-	AuthIndex        string          `json:"auth_index"`
-	Name             string          `json:"name,omitempty"`
-	Path             string          `json:"path,omitempty"`
-	JSON             json.RawMessage `json:"json"`
+	AuthIndex string          `json:"auth_index"`
+	Name      string          `json:"name,omitempty"`
+	Path      string          `json:"path,omitempty"`
+	JSON      json.RawMessage `json:"json"`
 }
 
 func (h *Host) SetAuthManager(manager *coreauth.Manager) {
@@ -60,108 +53,44 @@ func (h *Host) currentAuthManager() *coreauth.Manager {
 }
 
 func (h *Host) callHostAuthList(ctx context.Context, request []byte) ([]byte, error) {
-	var req struct {
-		HostCallbackID     string `json:"host_callback_id,omitempty"`
-		IncludeUnavailable bool   `json:"include_unavailable"`
-	}
+	_ = ctx
 	if len(bytesTrimSpace(request)) > 0 {
-		if err := json.Unmarshal(request, &req); err != nil {
-			return nil, fmt.Errorf("decode host auth list request: %w", err)
+		var req map[string]any
+		if errUnmarshal := json.Unmarshal(request, &req); errUnmarshal != nil {
+			return nil, fmt.Errorf("decode host auth list request: %w", errUnmarshal)
 		}
 	}
-	scope, err := h.acquireHostHTTPOperation(ctx, req.HostCallbackID, "")
-	if err != nil {
-		if req.HostCallbackID != "" {
-			return nil, context.Canceled
-		}
-		return nil, err
+	entries, errList := h.listAuthFiles()
+	if errList != nil {
+		return nil, errList
 	}
-	defer scope.finish()
-	if err := scope.ctx.Err(); err != nil {
-		return nil, err
-	}
-	entries, err := h.listAuthFiles(req.IncludeUnavailable)
-	if err := scope.ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err != nil {
-		return nil, err
-	}
-	return marshalScopedAuthResult(scope.ctx, rpcHostAuthListResponse{Files: entries})
+	return marshalRPCResult(rpcHostAuthListResponse{Files: entries})
 }
 
 func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, error) {
+	_ = ctx
 	var req rpcHostAuthGetRequest
 	if errUnmarshal := json.Unmarshal(request, &req); errUnmarshal != nil {
 		return nil, fmt.Errorf("decode host auth get request: %w", errUnmarshal)
-	}
-	scope, err := h.acquireHostHTTPOperation(ctx, req.HostCallbackID, "")
-	if err != nil {
-		if req.HostCallbackID != "" {
-			return nil, context.Canceled
-		}
-		return nil, err
-	}
-	defer scope.finish()
-	ctx = scope.ctx
-	if err := ctx.Err(); err != nil {
-		return nil, err
 	}
 	authIndex := strings.TrimSpace(req.AuthIndex)
 	if authIndex == "" {
 		return nil, fmt.Errorf("auth_index is required")
 	}
-	auth, rawJSON, errGet := h.authPhysicalJSONByIndexContext(ctx, authIndex)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+	auth, rawJSON, errGet := h.authPhysicalJSONByIndex(authIndex)
 	if errGet != nil {
 		return nil, errGet
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
 	}
 	name := strings.TrimSpace(auth.FileName)
 	if name == "" {
 		name = strings.TrimSpace(auth.ID)
 	}
-	var metadata map[string]any
-	if err := json.Unmarshal(rawJSON, &metadata); err != nil {
-		return nil, fmt.Errorf("decode credential validity: %w", err)
-	}
-	if metadata == nil {
-		return nil, fmt.Errorf("credential payload must be an object")
-	}
-	if req.ExpectedEmail != nil {
-		email, _ := metadata["email"].(string)
-		if strings.TrimSpace(*req.ExpectedEmail) == "" || !strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(*req.ExpectedEmail)) {
-			return marshalScopedAuthResult(ctx, rpcHostAuthGetResponse{AuthIndex: authIndex, IdentityChanged: true})
-		}
-	}
-	token, _ := metadata["access_token"].(string)
-	token = strings.TrimSpace(token)
-	provider, _ := metadata["type"].(string)
-	provider = strings.ToLower(strings.TrimSpace(provider))
-	validation := auth.Clone()
-	validation.Metadata = metadata
-	validation.Metadata["access_token"] = token
-	fileDisabled, _ := parseBoolValue(metadata["disabled"])
-	disabled := auth.Disabled || auth.Status == coreauth.StatusDisabled || fileDisabled
 	path := strings.TrimSpace(authAttribute(auth, "path"))
-	expiry, expires := validation.OuterAccessTokenExpirationTime()
-	valid := token != "" && !disabled && (!expires || expiry.After(time.Now()))
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return marshalScopedAuthResult(ctx, rpcHostAuthGetResponse{
-		AccessToken:      token,
-		Provider:         provider,
-		AccessTokenValid: valid,
-		Disabled:         disabled,
-		AuthIndex:        authIndex,
-		Name:             name,
-		Path:             path,
-		JSON:             json.RawMessage(rawJSON),
+	return marshalRPCResult(rpcHostAuthGetResponse{
+		AuthIndex: authIndex,
+		Name:      name,
+		Path:      path,
+		JSON:      json.RawMessage(rawJSON),
 	})
 }
 
@@ -277,13 +206,13 @@ func buildHostAuthModels(auth *coreauth.Auth, reg *registry.ModelRegistry) plugi
 	}
 }
 
-func (h *Host) listAuthFiles(includeUnavailable ...bool) ([]pluginapi.HostAuthFileEntry, error) {
+func (h *Host) listAuthFiles() ([]pluginapi.HostAuthFileEntry, error) {
 	manager := h.currentAuthManager()
 	if manager != nil {
 		auths := manager.List()
 		entries := make([]pluginapi.HostAuthFileEntry, 0, len(auths))
 		for _, auth := range auths {
-			if entry := h.buildHostAuthFileEntry(auth, len(includeUnavailable) > 0 && includeUnavailable[0]); entry != nil {
+			if entry := h.buildHostAuthFileEntry(auth); entry != nil {
 				entries = append(entries, *entry)
 			}
 		}
@@ -388,13 +317,6 @@ func (h *Host) authByIndex(authIndex string) (*coreauth.Auth, error) {
 }
 
 func (h *Host) authPhysicalJSONByIndex(authIndex string) (*coreauth.Auth, []byte, error) {
-	return h.authPhysicalJSONByIndexContext(context.Background(), authIndex)
-}
-
-func (h *Host) authPhysicalJSONByIndexContext(ctx context.Context, authIndex string) (*coreauth.Auth, []byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
 	auth, errGet := h.authByIndex(authIndex)
 	if errGet != nil {
 		return nil, nil, errGet
@@ -403,7 +325,7 @@ func (h *Host) authPhysicalJSONByIndexContext(ctx context.Context, authIndex str
 	if path == "" {
 		return nil, nil, fmt.Errorf("auth file path not found for auth_index %s", authIndex)
 	}
-	data, errRead := readAuthFileContext(ctx, path)
+	data, errRead := os.ReadFile(path)
 	if errRead != nil {
 		if os.IsNotExist(errRead) {
 			return nil, nil, fmt.Errorf("auth file not found for auth_index %s", authIndex)
@@ -770,18 +692,17 @@ func isUnsafeAuthFileName(name string) bool {
 	return false
 }
 
-func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth, includeUnavailable ...bool) *pluginapi.HostAuthFileEntry {
+func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth) *pluginapi.HostAuthFileEntry {
 	if auth == nil {
 		return nil
 	}
 	auth.EnsureIndex()
-	keepUnavailable := len(includeUnavailable) > 0 && includeUnavailable[0]
 	runtimeOnly := isRuntimeOnlyAuth(auth)
-	if !keepUnavailable && runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled) {
+	if runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled) {
 		return nil
 	}
 	path := strings.TrimSpace(authAttribute(auth, "path"))
-	if path == "" && !runtimeOnly && !keepUnavailable {
+	if path == "" && !runtimeOnly {
 		return nil
 	}
 	name := strings.TrimSpace(auth.FileName)
@@ -804,12 +725,6 @@ func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth, includeUnavailable ..
 		Success:        auth.Success,
 		Failed:         auth.Failed,
 		RecentRequests: hostRecentRequests(auth),
-	}
-	if keepUnavailable {
-		entry.Unavailable = !coreauth.IsAuthAvailableForModel(auth, "", time.Now())
-		if path == "" {
-			entry.Unavailable = true
-		}
 	}
 	if email := authEmail(auth); email != "" {
 		entry.Email = email
@@ -841,13 +756,10 @@ func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth, includeUnavailable ..
 			entry.Size = info.Size()
 			entry.ModTime = info.ModTime()
 		} else if os.IsNotExist(err) {
-			if !keepUnavailable && !runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled || strings.EqualFold(strings.TrimSpace(auth.StatusMessage), "removed via management api")) {
+			if !runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled || strings.EqualFold(strings.TrimSpace(auth.StatusMessage), "removed via management api")) {
 				return nil
 			}
 			entry.Source = "memory"
-			if keepUnavailable {
-				entry.Unavailable = true
-			}
 		}
 	}
 	if p := strings.TrimSpace(authAttribute(auth, "priority")); p != "" {

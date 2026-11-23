@@ -95,21 +95,13 @@ func (h *Host) currentUsagePlugin(pluginID string) pluginapi.UsagePlugin {
 }
 
 func (h *Host) fusePlugin(id, method string, recovered any) {
-	h.fusePluginSnapshot(id, method, recovered, nil, nil)
-}
-
-func (h *Host) fusePluginSnapshot(id, method string, recovered any, expected *Snapshot, owner *loadedPlugin) {
 	if h == nil {
 		return
 	}
 	h.mu.Lock()
-	if (owner != nil && h.loaded[id] != owner) || (owner == nil && expected != nil && h.snapshot.Load() != expected) {
-		h.mu.Unlock()
-		return
-	}
 	h.fused[id] = fmt.Sprintf("%s panic: %v", method, recovered)
-	thinking.UnregisterPluginProviders(id)
 	h.mu.Unlock()
+	thinking.UnregisterPluginProviders(id)
 	log.WithField("plugin_id", id).WithField("method", method).Errorf("pluginhost: plugin panic recovered: %v\n%s", recovered, debug.Stack())
 }
 

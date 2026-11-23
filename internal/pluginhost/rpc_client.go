@@ -816,12 +816,12 @@ func (a *rpcPluginAdapter) RegisterManagement(ctx context.Context, req pluginapi
 		route.Handler = a
 		resources = append(resources, route)
 	}
-	frontendRoutes := make([]pluginapi.FrontendRoute, 0, len(resp.FrontendRoutes))
+	frontend := make([]pluginapi.FrontendRoute, 0, len(resp.FrontendRoutes))
 	for _, route := range resp.FrontendRoutes {
 		route.Handler = a
-		frontendRoutes = append(frontendRoutes, route)
+		frontend = append(frontend, route)
 	}
-	return pluginapi.ManagementRegistrationResponse{Routes: routes, Resources: resources, FrontendRoutes: frontendRoutes}, nil
+	return pluginapi.ManagementRegistrationResponse{Routes: routes, Resources: resources, FrontendRoutes: frontend}, nil
 }
 
 func (a *rpcPluginAdapter) HandleManagement(ctx context.Context, req pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {

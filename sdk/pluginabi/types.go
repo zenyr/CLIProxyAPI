@@ -132,10 +132,9 @@ const (
 	MethodQuotaFetch      = "quota.fetch"
 	MethodQuotaReset      = "quota.reset"
 
-	MethodHostHTTPDo            = "host.http.do"
-	MethodHostHTTPDoStream      = "host.http.do_stream"
-	MethodHostHTTPOperationOpen = "host.http.operation_open"
-	// MethodHostHTTPOperationWait consumes the operation for cancellation-only waiting.
+	MethodHostHTTPDo             = "host.http.do"
+	MethodHostHTTPDoStream       = "host.http.do_stream"
+	MethodHostHTTPOperationOpen  = "host.http.operation_open"
 	MethodHostHTTPOperationWait  = "host.http.operation_wait"
 	MethodHostHTTPCancel         = "host.http.cancel"
 	MethodHostHTTPStreamRead     = "host.http.stream_read"

@@ -1087,35 +1087,14 @@ type HostAuthFileEntry struct {
 	RecentRequests []HostRecentRequestEntry `json:"recent_requests,omitempty"`
 }
 
-// HostAuthListRequest controls visibility of unavailable identity records.
-type HostAuthListRequest struct {
-	// HostCallbackID binds reads to the calling request scope.
-	HostCallbackID     string `json:"host_callback_id,omitempty"`
-	IncludeUnavailable bool   `json:"include_unavailable,omitempty"`
-}
-
 // HostAuthGetRequest asks the host for credential JSON by auth index.
 type HostAuthGetRequest struct {
-	// HostCallbackID binds reads to the calling request scope.
-	HostCallbackID string `json:"host_callback_id,omitempty"`
-	// ExpectedEmail rejects a changed physical account identity when supplied.
-	ExpectedEmail *string `json:"expected_email,omitempty"`
 	// AuthIndex identifies the credential index.
 	AuthIndex string `json:"auth_index"`
 }
 
 // HostAuthGetResponse returns credential JSON resolved by auth index.
 type HostAuthGetResponse struct {
-	// AccessToken is the exact normalized token covered by AccessTokenValid.
-	AccessToken string `json:"access_token,omitempty"`
-	// Provider is the normalized provider type from the returned physical JSON.
-	Provider string `json:"provider,omitempty"`
-	// IdentityChanged reports that no credential payload was returned due to an identity mismatch.
-	IdentityChanged bool `json:"identity_changed,omitempty"`
-	// AccessTokenValid reports the host validity check for the returned access token.
-	AccessTokenValid bool `json:"access_token_valid"`
-	// Disabled reports whether the runtime record is disabled.
-	Disabled bool `json:"disabled"`
 	// AuthIndex identifies the credential index.
 	AuthIndex string `json:"auth_index"`
 	// Name is the credential file name or runtime identifier.
@@ -1765,7 +1744,7 @@ type CommandLineExecutionResponse struct {
 	ExitCode int
 }
 
-// ManagementAPI registers plugin-owned management, frontend, and resource routes.
+// ManagementAPI declares plugin-owned Management API and resource routes.
 type ManagementAPI interface {
 	RegisterManagement(context.Context, ManagementRegistrationRequest) (ManagementRegistrationResponse, error)
 }
@@ -1776,17 +1755,17 @@ type ManagementRegistrationRequest struct {
 	Plugin Metadata
 	// BasePath is the only Management API prefix plugins may register under.
 	BasePath string
-	// FrontendBasePath is the prefix for routes authenticated with ordinary API credentials.
+	// FrontendBasePath is the prefix for ordinary API-key routes.
 	FrontendBasePath string
-	// HTTPOperationWait reports support for blocking on request or plugin cancellation.
+	// HTTPOperationWait reports request cancellation support.
 	HTTPOperationWait bool
 	// ResourceBasePath is the plugin resource prefix for browser-navigable resources.
 	ResourceBasePath string
 }
 
-// ManagementRegistrationResponse lists plugin-owned HTTP routes.
+// ManagementRegistrationResponse lists plugin-owned Management API and resource routes.
 type ManagementRegistrationResponse struct {
-	// FrontendRoutes contains exact /v1 routes authenticated by the frontend auth middleware.
+	// FrontendRoutes contains exact routes authenticated by ordinary API keys.
 	FrontendRoutes []FrontendRoute
 	// Routes contains the exact Management API routes to expose.
 	Routes []ManagementRoute
@@ -1796,11 +1775,8 @@ type ManagementRegistrationResponse struct {
 
 // FrontendRoute declares an exact plugin route under /v1/.
 type FrontendRoute struct {
-	// Method is the HTTP method.
-	Method string
-	// Path is an absolute /v1/ path without wildcards or parameters.
-	Path string
-	// Handler receives the request after ordinary API authentication succeeds.
+	Method  string
+	Path    string
 	Handler ManagementHandler `json:"-"`
 }
 
@@ -1835,7 +1811,7 @@ type ManagementHandler interface {
 	HandleManagement(context.Context, ManagementRequest) (ManagementResponse, error)
 }
 
-// ManagementRequest describes a plugin HTTP request after route-specific authentication.
+// ManagementRequest describes an authenticated Management API request.
 type ManagementRequest struct {
 	// ManagementAuthenticated is set only by the authenticated host management dispatcher.
 	ManagementAuthenticated bool `json:"ManagementAuthenticated,omitempty"`

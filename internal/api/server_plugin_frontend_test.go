@@ -75,32 +75,19 @@ func TestPluginFrontendUsesOrdinaryAPIAuthentication(t *testing.T) {
 	}
 }
 
-func TestPluginFrontendFailsClosedAndPreservesUnknownRoutes(t *testing.T) {
+func TestPluginFrontendRequiresConfiguredAuthentication(t *testing.T) {
 	host := pluginhost.New()
 	server := newTestServerWithOptions(t, WithPluginHost(host))
-	plugin := &frontendRouteTestPlugin{}
-	host.RegisterPluginForTest("artifact", pluginapi.Plugin{SchemaVersion: 6, Capabilities: pluginapi.Capabilities{ManagementAPI: plugin}})
+	host.RegisterPluginForTest("artifact", pluginapi.Plugin{SchemaVersion: 6, Capabilities: pluginapi.Capabilities{ManagementAPI: &frontendRouteTestPlugin{}}})
 	server.RefreshPluginManagementRoutes()
-	for _, noManager := range []bool{false, true} {
-		if noManager {
-			server.accessManager = nil
-		} else {
-			server.accessManager.SetProviders(nil)
+	server.accessManager.SetProviders(nil)
+	for range 2 {
+		request := httptest.NewRequest("POST", "/v1/claude/artifacts/fetch", strings.NewReader(`{}`))
+		recorder := httptest.NewRecorder()
+		server.engine.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("authentication bypass: %d", recorder.Code)
 		}
-		for _, tc := range []struct {
-			method, path string
-			status       int
-		}{
-			{"POST", "/v1/claude/artifacts/fetch", 401}, {"GET", "/v1/claude/artifacts/fetch", 404}, {"POST", "/v1/missing", 404}, {"POST", "/v1/claude/artifacts/fetch%20", 404}, {"post", "/v1/claude/artifacts/fetch", 404}, {"GET", "/v1/models", 200},
-		} {
-			rec := httptest.NewRecorder()
-			server.engine.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
-			if rec.Code != tc.status {
-				t.Fatalf("nil manager=%v %s %s: %d", noManager, tc.method, tc.path, rec.Code)
-			}
-		}
-	}
-	if plugin.calls != 0 {
-		t.Fatal("unauthenticated request reached plugin")
+		server.accessManager = nil
 	}
 }

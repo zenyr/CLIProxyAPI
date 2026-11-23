@@ -222,3 +222,6 @@ canceled, the plugin instance is removed, or `host.http.cancel` is called.
 The plugin must cancel and join its wait before returning, and propagate that
 signal into its own network context. Operations remain scoped to one plugin
 instance and request.
+
+`host.http.operation_wait` claims its operation ID; that same ID cannot also
+be used for `host.http.do` or `host.http.do_stream`.

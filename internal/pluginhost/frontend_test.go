@@ -180,3 +180,34 @@ func TestFrontendRemovedWhileReadingBodyReturnsNotFound(t *testing.T) {
 		t.Fatalf("status=%d, want 404", rec.Code)
 	}
 }
+
+type delayedFrontendPlugin struct {
+	entered chan struct{}
+	resume  chan struct{}
+	handler pluginapi.ManagementHandler
+}
+
+func (p delayedFrontendPlugin) RegisterManagement(context.Context, pluginapi.ManagementRegistrationRequest) (pluginapi.ManagementRegistrationResponse, error) {
+	close(p.entered)
+	<-p.resume
+	return pluginapi.ManagementRegistrationResponse{FrontendRoutes: []pluginapi.FrontendRoute{{Method: "GET", Path: "/v1/generation", Handler: p.handler}}}, nil
+}
+
+func TestOlderRegistrationCannotReplaceNewSnapshot(t *testing.T) {
+	entered, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	handler := managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		return pluginapi.ManagementResponse{Body: []byte("new")}, nil
+	})
+	host := newHostWithRecords(capabilityRecord{id: "old", plugin: pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: delayedFrontendPlugin{entered: entered, resume: resume, handler: handler}}}})
+	go func() { defer close(done); host.RegisterManagementRoutes(context.Background(), nil) }()
+	<-entered
+	host.ApplyConfig(context.Background(), &config.Config{})
+	host.RegisterPluginForTest("new", pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: frontendPlugin{routes: []pluginapi.FrontendRoute{{Method: "GET", Path: "/v1/generation", Handler: handler}}}}})
+	host.RegisterManagementRoutes(context.Background(), nil)
+	close(resume)
+	<-done
+	rec := httptest.NewRecorder()
+	if !host.ServeFrontendHTTP(rec, httptest.NewRequest("GET", "/v1/generation", nil)) || rec.Body.String() != "new" {
+		t.Fatalf("old registration replaced active route: %d %s", rec.Code, rec.Body.String())
+	}
+}

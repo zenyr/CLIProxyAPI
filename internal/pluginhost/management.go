@@ -40,6 +40,7 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 		return
 	}
 
+	snapshot := h.snapshot.Load()
 	nextRoutes := make(map[string]managementRouteRecord)
 	nextFrontend := make(map[string]managementRouteRecord)
 	nextResources := make(map[string]resourceRouteRecord)
@@ -96,6 +97,10 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 	}
 
 	h.mu.Lock()
+	if h.snapshot.Load() != snapshot {
+		h.mu.Unlock()
+		return
+	}
 	h.frontendRoutes = nextFrontend
 	h.managementRoutes = nextRoutes
 	h.resourceRoutes = nextResources

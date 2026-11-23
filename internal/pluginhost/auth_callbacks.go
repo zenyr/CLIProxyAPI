@@ -19,7 +19,8 @@ import (
 )
 
 type rpcHostAuthGetRequest struct {
-	AuthIndex string `json:"auth_index"`
+	ExpectedEmail *string `json:"expected_email,omitempty"`
+	AuthIndex     string  `json:"auth_index"`
 }
 
 type rpcHostAuthListResponse struct {
@@ -27,6 +28,7 @@ type rpcHostAuthListResponse struct {
 }
 
 type rpcHostAuthGetResponse struct {
+	IdentityChanged  bool            `json:"identity_changed,omitempty"`
 	AccessTokenValid bool            `json:"access_token_valid"`
 	Disabled         bool            `json:"disabled"`
 	AuthIndex        string          `json:"auth_index"`
@@ -56,15 +58,17 @@ func (h *Host) currentAuthManager() *coreauth.Manager {
 
 func (h *Host) callHostAuthList(ctx context.Context, request []byte) ([]byte, error) {
 	_ = ctx
+	var req struct {
+		IncludeUnavailable bool `json:"include_unavailable"`
+	}
 	if len(bytesTrimSpace(request)) > 0 {
-		var req map[string]any
-		if errUnmarshal := json.Unmarshal(request, &req); errUnmarshal != nil {
-			return nil, fmt.Errorf("decode host auth list request: %w", errUnmarshal)
+		if err := json.Unmarshal(request, &req); err != nil {
+			return nil, fmt.Errorf("decode host auth list request: %w", err)
 		}
 	}
-	entries, errList := h.listAuthFiles()
-	if errList != nil {
-		return nil, errList
+	entries, err := h.listAuthFiles(req.IncludeUnavailable)
+	if err != nil {
+		return nil, err
 	}
 	return marshalRPCResult(rpcHostAuthListResponse{Files: entries})
 }
@@ -90,6 +94,12 @@ func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, err
 	var metadata map[string]any
 	if err := json.Unmarshal(rawJSON, &metadata); err != nil {
 		return nil, fmt.Errorf("decode credential validity: %w", err)
+	}
+	if req.ExpectedEmail != nil {
+		email, _ := metadata["email"].(string)
+		if !strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(*req.ExpectedEmail)) {
+			return marshalRPCResult(rpcHostAuthGetResponse{AuthIndex: authIndex, IdentityChanged: true})
+		}
 	}
 	validation := auth.Clone()
 	validation.Metadata = metadata
@@ -218,13 +228,13 @@ func buildHostAuthModels(auth *coreauth.Auth, reg *registry.ModelRegistry) plugi
 	}
 }
 
-func (h *Host) listAuthFiles() ([]pluginapi.HostAuthFileEntry, error) {
+func (h *Host) listAuthFiles(includeUnavailable ...bool) ([]pluginapi.HostAuthFileEntry, error) {
 	manager := h.currentAuthManager()
 	if manager != nil {
 		auths := manager.List()
 		entries := make([]pluginapi.HostAuthFileEntry, 0, len(auths))
 		for _, auth := range auths {
-			if entry := h.buildHostAuthFileEntry(auth); entry != nil {
+			if entry := h.buildHostAuthFileEntry(auth, len(includeUnavailable) > 0 && includeUnavailable[0]); entry != nil {
 				entries = append(entries, *entry)
 			}
 		}
@@ -704,17 +714,18 @@ func isUnsafeAuthFileName(name string) bool {
 	return false
 }
 
-func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth) *pluginapi.HostAuthFileEntry {
+func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth, includeUnavailable ...bool) *pluginapi.HostAuthFileEntry {
 	if auth == nil {
 		return nil
 	}
 	auth.EnsureIndex()
+	keepUnavailable := len(includeUnavailable) > 0 && includeUnavailable[0]
 	runtimeOnly := isRuntimeOnlyAuth(auth)
-	if runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled) {
+	if !keepUnavailable && runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled) {
 		return nil
 	}
 	path := strings.TrimSpace(authAttribute(auth, "path"))
-	if path == "" && !runtimeOnly {
+	if path == "" && !runtimeOnly && !keepUnavailable {
 		return nil
 	}
 	name := strings.TrimSpace(auth.FileName)
@@ -768,10 +779,13 @@ func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth) *pluginapi.HostAuthFi
 			entry.Size = info.Size()
 			entry.ModTime = info.ModTime()
 		} else if os.IsNotExist(err) {
-			if !runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled || strings.EqualFold(strings.TrimSpace(auth.StatusMessage), "removed via management api")) {
+			if !keepUnavailable && !runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled || strings.EqualFold(strings.TrimSpace(auth.StatusMessage), "removed via management api")) {
 				return nil
 			}
 			entry.Source = "memory"
+			if keepUnavailable {
+				entry.Unavailable = true
+			}
 		}
 	}
 	if p := strings.TrimSpace(authAttribute(auth, "priority")); p != "" {

@@ -10,6 +10,7 @@ import (
 )
 
 type capabilityRecord struct {
+	owner    *loadedPlugin
 	id       string
 	path     string
 	version  string

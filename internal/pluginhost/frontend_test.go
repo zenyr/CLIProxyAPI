@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
@@ -272,5 +273,62 @@ func assertReplacementRoute(t *testing.T, host *Host) {
 	rec := httptest.NewRecorder()
 	if !host.ServeFrontendHTTP(rec, httptest.NewRequest("GET", "/v1/replaced", nil)) || rec.Body.String() != "replacement" {
 		t.Fatalf("replacement unavailable: %s", rec.Body.String())
+	}
+}
+
+func TestOldOwnerPanicDuringInstallDoesNotFuseReplacement(t *testing.T) {
+	host := New()
+	oldOwner := &loadedPlugin{id: "replace"}
+	newOwner := &loadedPlugin{id: "replace"}
+	expected := emptySnapshot()
+	host.mu.Lock()
+	host.loaded["replace"] = newOwner
+	host.snapshot.Store(expected)
+	host.mu.Unlock()
+	host.fusePluginSnapshot("replace", "old registration", "panic", expected, oldOwner)
+	if host.isPluginFused("replace") {
+		t.Fatal("old owner fused replacement before snapshot update")
+	}
+	host.fusePluginSnapshot("replace", "current registration", "panic", expected, newOwner)
+	if !host.isPluginFused("replace") {
+		t.Fatal("current owner panic was ignored")
+	}
+}
+
+type overlappingRegistrar struct {
+	calls   atomic.Int32
+	entered chan struct{}
+	resume  chan struct{}
+}
+
+func (p *overlappingRegistrar) RegisterManagement(context.Context, pluginapi.ManagementRegistrationRequest) (pluginapi.ManagementRegistrationResponse, error) {
+	call := p.calls.Add(1)
+	if call == 1 {
+		close(p.entered)
+		<-p.resume
+	}
+	body := "new"
+	if call == 1 {
+		body = "old"
+	}
+	handler := managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		return pluginapi.ManagementResponse{Body: []byte(body)}, nil
+	})
+	return pluginapi.ManagementRegistrationResponse{FrontendRoutes: []pluginapi.FrontendRoute{{Method: "GET", Path: "/v1/order", Handler: handler}}}, nil
+}
+
+func TestLatestRegistrationWinsWithinSameSnapshot(t *testing.T) {
+	registrar := &overlappingRegistrar{entered: make(chan struct{}), resume: make(chan struct{})}
+	host := newHostWithRecords(capabilityRecord{id: "order", plugin: pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: registrar}}})
+	done := make(chan struct{})
+	go func() { defer close(done); host.RegisterManagementRoutes(context.Background(), nil) }()
+	<-registrar.entered
+	host.RegisterManagementRoutes(context.Background(), nil)
+	close(registrar.resume)
+	<-done
+	rec := httptest.NewRecorder()
+	host.ServeFrontendHTTP(rec, httptest.NewRequest("GET", "/v1/order", nil))
+	if rec.Body.String() != "new" {
+		t.Fatalf("older registration won: %s", rec.Body.String())
 	}
 }

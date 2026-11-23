@@ -26,6 +26,7 @@ type managementRouteRecord struct {
 	schemaVersion uint32
 	route         pluginapi.ManagementRoute
 	snapshot      *Snapshot
+	owner         *loadedPlugin
 }
 
 type resourceRouteRecord struct {
@@ -34,6 +35,7 @@ type resourceRouteRecord struct {
 	version  string
 	route    pluginapi.ResourceRoute
 	snapshot *Snapshot
+	owner    *loadedPlugin
 }
 
 // RegisterManagementRoutes rebuilds the plugin-owned Management API and resource route tables.
@@ -42,11 +44,15 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 		return
 	}
 
+	h.mu.Lock()
+	registration := h.routeRegistrations.Add(1)
 	snapshot, _ := h.snapshot.Load().(*Snapshot)
+	h.mu.Unlock()
 	nextRoutes := make(map[string]managementRouteRecord)
 	nextFrontend := make(map[string]managementRouteRecord)
 	nextResources := make(map[string]resourceRouteRecord)
-	for _, record := range h.activeRecords() {
+	records := h.activeRecords()
+	for _, record := range records {
 		plugin := record.plugin.Capabilities.ManagementAPI
 		if plugin == nil || h.isPluginFused(record.id) {
 			continue
@@ -88,6 +94,7 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 				version:       record.version,
 				schemaVersion: record.plugin.SchemaVersion,
 				snapshot:      snapshot,
+				owner:         record.owner,
 				route:         item,
 			}
 		}
@@ -100,9 +107,15 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 	}
 
 	h.mu.Lock()
-	if h.snapshot.Load() != snapshot {
+	if h.snapshot.Load() != snapshot || h.routeRegistrations.Load() != registration {
 		h.mu.Unlock()
 		return
+	}
+	for _, record := range records {
+		if record.owner != nil && h.loaded[record.id] != record.owner {
+			h.mu.Unlock()
+			return
+		}
 	}
 	h.frontendRoutes = nextFrontend
 	h.managementRoutes = nextRoutes
@@ -116,7 +129,7 @@ func (h *Host) callManagementRegistrar(ctx context.Context, record capabilityRec
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			h.fusePluginSnapshot(record.id, "ManagementAPI.RegisterManagement", recovered, snapshot)
+			h.fusePluginSnapshot(record.id, "ManagementAPI.RegisterManagement", recovered, snapshot, record.owner)
 			resp = pluginapi.ManagementRegistrationResponse{}
 			err = fmt.Errorf("management registrar panic: %v", recovered)
 		}
@@ -200,6 +213,7 @@ func registerResourceRoute(routes map[string]resourceRouteRecord, record capabil
 		version:  record.version,
 		route:    item,
 		snapshot: snapshot,
+		owner:    record.owner,
 	}
 	return true
 }
@@ -314,7 +328,7 @@ func (h *Host) callManagementHandler(ctx context.Context, record managementRoute
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			h.fusePluginSnapshot(record.pluginID, "ManagementHandler.HandleManagement", recovered, record.snapshot)
+			h.fusePluginSnapshot(record.pluginID, "ManagementHandler.HandleManagement", recovered, record.snapshot, record.owner)
 			resp = pluginapi.ManagementResponse{}
 			err = fmt.Errorf("management handler panic: %v", recovered)
 		}
@@ -340,7 +354,7 @@ func (h *Host) callResourceHandler(ctx context.Context, record resourceRouteReco
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			h.fusePluginSnapshot(record.pluginID, "ResourceHandler.HandleManagement", recovered, record.snapshot)
+			h.fusePluginSnapshot(record.pluginID, "ResourceHandler.HandleManagement", recovered, record.snapshot, record.owner)
 			resp = pluginapi.ManagementResponse{}
 			err = fmt.Errorf("resource handler panic: %v", recovered)
 		}

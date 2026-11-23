@@ -92,6 +92,7 @@ type Host struct {
 	accessProviderKeys         map[string]struct{}
 	commandLineFlags           map[string]commandLineFlagRecord
 	commandLineHits            map[string]struct{}
+	routeRegistrations         atomic.Uint64
 	frontendRoutes             map[string]managementRouteRecord
 	managementRoutes           map[string]managementRouteRecord
 	resourceRoutes             map[string]resourceRouteRecord
@@ -444,6 +445,7 @@ func (h *Host) ApplyConfig(ctx context.Context, cfg *config.Config) {
 			hotReloadLogs = append(hotReloadLogs, hotReloadFields)
 		}
 		record := capabilityRecord{
+			owner:    lp,
 			id:       file.ID,
 			path:     file.Path,
 			version:  file.Version,
@@ -1279,6 +1281,7 @@ func (h *Host) rollbackReplacement(lp *loadedPlugin, item runtimeItemConfig) (ca
 		return capabilityRecord{}, pluginFile{}, false
 	}
 	record := capabilityRecord{
+		owner:    lp,
 		id:       lp.id,
 		path:     lp.path,
 		version:  lp.version,

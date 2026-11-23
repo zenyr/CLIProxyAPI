@@ -1087,14 +1087,23 @@ type HostAuthFileEntry struct {
 	RecentRequests []HostRecentRequestEntry `json:"recent_requests,omitempty"`
 }
 
+// HostAuthListRequest controls visibility of unavailable identity records.
+type HostAuthListRequest struct {
+	IncludeUnavailable bool `json:"include_unavailable,omitempty"`
+}
+
 // HostAuthGetRequest asks the host for credential JSON by auth index.
 type HostAuthGetRequest struct {
+	// ExpectedEmail rejects a changed physical account identity when supplied.
+	ExpectedEmail *string `json:"expected_email,omitempty"`
 	// AuthIndex identifies the credential index.
 	AuthIndex string `json:"auth_index"`
 }
 
 // HostAuthGetResponse returns credential JSON resolved by auth index.
 type HostAuthGetResponse struct {
+	// IdentityChanged reports that no credential payload was returned due to an identity mismatch.
+	IdentityChanged bool `json:"identity_changed,omitempty"`
 	// AccessTokenValid reports the host validity check for the returned access token.
 	AccessTokenValid bool `json:"access_token_valid"`
 	// Disabled reports whether the runtime record is disabled.

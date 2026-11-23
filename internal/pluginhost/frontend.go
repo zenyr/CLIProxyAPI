@@ -33,6 +33,7 @@ func registerFrontendRoutes(routes map[string]managementRouteRecord, reserved ma
 			pluginID: record.id, path: record.path, version: record.version,
 			schemaVersion: record.plugin.SchemaVersion,
 			snapshot:      snapshot,
+			owner:         record.owner,
 			route:         pluginapi.ManagementRoute{Method: method, Path: routePath, Handler: item.Handler},
 		}
 	}

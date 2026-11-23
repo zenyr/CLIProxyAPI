@@ -1,11 +1,8 @@
 package pluginhost
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
@@ -43,6 +40,7 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 	}
 
 	nextRoutes := make(map[string]managementRouteRecord)
+	nextFrontend := make(map[string]managementRouteRecord)
 	nextResources := make(map[string]resourceRouteRecord)
 	for _, record := range h.activeRecords() {
 		plugin := record.plugin.Capabilities.ManagementAPI
@@ -54,6 +52,8 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 			log.Warnf("pluginhost: management registrar %s failed: %v", record.id, errRegister)
 			continue
 		}
+
+		registerFrontendRoutes(nextFrontend, reserved, record, resp.FrontendRoutes)
 
 		for _, item := range resp.Routes {
 			method, path, okRoute := normalizeManagementRoute(item)
@@ -95,6 +95,7 @@ func (h *Host) RegisterManagementRoutes(ctx context.Context, reserved map[string
 	}
 
 	h.mu.Lock()
+	h.frontendRoutes = nextFrontend
 	h.managementRoutes = nextRoutes
 	h.resourceRoutes = nextResources
 	h.mu.Unlock()
@@ -114,6 +115,7 @@ func (h *Host) callManagementRegistrar(ctx context.Context, record capabilityRec
 	return plugin.RegisterManagement(ctx, pluginapi.ManagementRegistrationRequest{
 		Plugin:           record.meta,
 		BasePath:         managementBasePath,
+		FrontendBasePath: frontendBasePath,
 		ResourceBasePath: resourcePluginBasePath + "/" + record.id,
 	})
 }
@@ -246,56 +248,7 @@ func (h *Host) ServeManagementHTTP(w http.ResponseWriter, r *http.Request) bool 
 		return false
 	}
 
-	var body []byte
-	if r.Body != nil {
-		var errRead error
-		body, errRead = io.ReadAll(r.Body)
-		if errRead != nil {
-			status := http.StatusBadRequest
-			var maxBytesErr *http.MaxBytesError
-			if errors.As(errRead, &maxBytesErr) {
-				status = http.StatusRequestEntityTooLarge
-			}
-			http.Error(w, "failed to read plugin management request body", status)
-			return true
-		}
-		if errClose := r.Body.Close(); errClose != nil {
-			log.Warnf("pluginhost: failed to close plugin management request body: %v", errClose)
-		}
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-
-	resp, errHandle := h.callManagementHandler(r.Context(), record, pluginapi.ManagementRequest{
-		ManagementAuthenticated: true,
-		Method:                  r.Method,
-		Path:                    r.URL.Path,
-		Headers:                 cloneHeader(r.Header),
-		Query:                   cloneValues(r.URL.Query()),
-		Body:                    bytes.Clone(body),
-	})
-	if errHandle != nil {
-		log.Warnf("pluginhost: management handler %s failed: %v", record.pluginID, errHandle)
-		http.Error(w, "plugin management handler failed", http.StatusBadGateway)
-		return true
-	}
-	if managementResponseEscapesHTML(record.schemaVersion) {
-		resp.Body = escapeManagementResponseBody(resp)
-	}
-
-	for keyHeader, values := range resp.Headers {
-		for _, value := range values {
-			w.Header().Add(keyHeader, value)
-		}
-	}
-	statusCode := resp.StatusCode
-	if statusCode == 0 {
-		statusCode = http.StatusOK
-	}
-	w.WriteHeader(statusCode)
-	if _, errWrite := w.Write(resp.Body); errWrite != nil {
-		log.Warnf("pluginhost: failed to write plugin management response: %v", errWrite)
-	}
-	return true
+	return h.serveRegisteredHTTP(w, r, record, true)
 }
 
 // ServeResourceHTTP dispatches an unauthenticated browser-navigable resource request to a plugin route.

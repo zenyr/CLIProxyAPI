@@ -148,8 +148,9 @@ type rpcManagementRequest struct {
 }
 
 type rpcManagementRegistrationResponse struct {
-	Routes    []pluginapi.ManagementRoute `json:"routes,omitempty"`
-	Resources []pluginapi.ResourceRoute   `json:"resources,omitempty"`
+	FrontendRoutes []pluginapi.FrontendRoute   `json:"frontend_routes,omitempty"`
+	Routes         []pluginapi.ManagementRoute `json:"routes,omitempty"`
+	Resources      []pluginapi.ResourceRoute   `json:"resources,omitempty"`
 }
 
 type rpcQuotaFetchRequest struct {

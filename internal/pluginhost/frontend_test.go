@@ -1,0 +1,109 @@
+package pluginhost
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
+)
+
+type frontendPlugin struct{ routes []pluginapi.FrontendRoute }
+
+func (p frontendPlugin) RegisterManagement(_ context.Context, req pluginapi.ManagementRegistrationRequest) (pluginapi.ManagementRegistrationResponse, error) {
+	if req.FrontendBasePath != "/v1" {
+		panic("missing frontend base path")
+	}
+	return pluginapi.ManagementRegistrationResponse{FrontendRoutes: p.routes}, nil
+}
+
+func TestFrontendRoutesSeparateRegistrationAndReload(t *testing.T) {
+	handler := managementHandlerFunc(func(_ context.Context, req pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		return pluginapi.ManagementResponse{Body: req.Body}, nil
+	})
+	host := newHostWithRecords(capabilityRecord{id: "frontend", plugin: pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: frontendPlugin{routes: []pluginapi.FrontendRoute{
+		{Method: "POST", Path: "/v1/artifact", Handler: handler},
+		{Method: "POST", Path: "/v1/messages", Handler: handler},
+		{Method: "POST", Path: "/v0/management/unsafe", Handler: handler},
+	}}}}})
+	host.RegisterManagementRoutes(context.Background(), map[string]struct{}{"POST /v1/messages": {}})
+	req := httptest.NewRequest("POST", "/v1/artifact", strings.NewReader("artifact"))
+	rec := httptest.NewRecorder()
+	if !host.ServeFrontendHTTP(rec, req) || rec.Body.String() != "artifact" {
+		t.Fatal("frontend route did not dispatch")
+	}
+	for _, route := range []string{"/v1/messages", "/v0/management/unsafe"} {
+		if host.ServeFrontendHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", route, nil)) {
+			t.Fatalf("served forbidden route %s", route)
+		}
+	}
+	if host.ServeManagementHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/v1/artifact", nil)) {
+		t.Fatal("frontend route entered management table")
+	}
+	host.mu.Lock()
+	host.removePluginRuntimeStateLocked("frontend")
+	host.mu.Unlock()
+	if host.ServeFrontendHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/v1/artifact", nil)) {
+		t.Fatal("removed plugin still serves route")
+	}
+}
+
+func TestNormalizeFrontendRoute(t *testing.T) {
+	handler := managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		return pluginapi.ManagementResponse{}, nil
+	})
+	for _, path := range []string{"/v1", "/v1/", "/v1/../management", "/v1/a//b", "/v1/a/*path", "/v1/a/:id", "/v1/a?x=1", "/v1/a%2fb", "/v1/a\\b", " /v1/a"} {
+		if _, _, ok := normalizeFrontendRoute(pluginapi.FrontendRoute{Method: "POST", Path: path, Handler: handler}); ok {
+			t.Errorf("accepted %q", path)
+		}
+	}
+	if _, _, ok := normalizeFrontendRoute(pluginapi.FrontendRoute{Method: "POST", Path: "/v1/artifact", Handler: handler}); !ok {
+		t.Fatal("valid path rejected")
+	}
+	if _, _, ok := normalizeFrontendRoute(pluginapi.FrontendRoute{Method: "INVALID", Path: "/v1/artifact", Handler: handler}); ok {
+		t.Fatal("invalid method accepted")
+	}
+}
+
+func TestFrontendRoutePriority(t *testing.T) {
+	makePlugin := func(body string) pluginapi.Plugin {
+		return pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: frontendPlugin{routes: []pluginapi.FrontendRoute{{Method: http.MethodGet, Path: "/v1/plugin", Handler: managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+			return pluginapi.ManagementResponse{Body: []byte(body)}, nil
+		})}}}}}
+	}
+	host := newHostWithRecords(capabilityRecord{id: "low", priority: 1, plugin: makePlugin("low")}, capabilityRecord{id: "high", priority: 10, plugin: makePlugin("high")})
+	host.RegisterManagementRoutes(context.Background(), nil)
+	rec := httptest.NewRecorder()
+	host.ServeFrontendHTTP(rec, httptest.NewRequest("GET", "/v1/plugin", nil))
+	if rec.Body.String() != "high" {
+		t.Fatalf("priority ignored: %s", rec.Body.String())
+	}
+}
+
+type frontendRPCClient struct{}
+
+func (frontendRPCClient) Call(_ context.Context, method string, _ []byte) ([]byte, error) {
+	if method == "management.register" {
+		return []byte(`{"ok":true,"result":{"frontend_routes":[{"Method":"POST","Path":"/v1/artifact"}]}}`), nil
+	}
+	return []byte(`{"ok":true,"result":{"StatusCode":201}}`), nil
+}
+func (frontendRPCClient) Shutdown() {}
+
+func TestFrontendRPCRegistrationAttachesHandler(t *testing.T) {
+	adapter := &rpcPluginAdapter{host: New(), client: frontendRPCClient{}}
+	registration, err := adapter.RegisterManagement(context.Background(), pluginapi.ManagementRegistrationRequest{FrontendBasePath: "/v1"})
+	if err != nil || len(registration.FrontendRoutes) != 1 {
+		t.Fatalf("registration: %+v %v", registration, err)
+	}
+	route := registration.FrontendRoutes[0]
+	if route.Handler == nil || route.Path != "/v1/artifact" {
+		t.Fatal("RPC frontend handler missing")
+	}
+	response, err := route.Handler.HandleManagement(context.Background(), pluginapi.ManagementRequest{Method: "POST", Path: route.Path})
+	if err != nil || response.StatusCode != 201 {
+		t.Fatalf("dispatch: %+v %v", response, err)
+	}
+}

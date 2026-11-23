@@ -1744,7 +1744,7 @@ type CommandLineExecutionResponse struct {
 	ExitCode int
 }
 
-// ManagementAPI declares plugin-owned Management API and resource routes.
+// ManagementAPI registers plugin-owned management, frontend, and resource routes.
 type ManagementAPI interface {
 	RegisterManagement(context.Context, ManagementRegistrationRequest) (ManagementRegistrationResponse, error)
 }
@@ -1755,16 +1755,30 @@ type ManagementRegistrationRequest struct {
 	Plugin Metadata
 	// BasePath is the only Management API prefix plugins may register under.
 	BasePath string
+	// FrontendBasePath is the prefix for routes authenticated with ordinary API credentials.
+	FrontendBasePath string
 	// ResourceBasePath is the plugin resource prefix for browser-navigable resources.
 	ResourceBasePath string
 }
 
-// ManagementRegistrationResponse lists plugin-owned Management API and resource routes.
+// ManagementRegistrationResponse lists plugin-owned HTTP routes.
 type ManagementRegistrationResponse struct {
+	// FrontendRoutes contains exact /v1 routes authenticated by the frontend auth middleware.
+	FrontendRoutes []FrontendRoute
 	// Routes contains the exact Management API routes to expose.
 	Routes []ManagementRoute
 	// Resources contains browser-navigable plugin resources exposed under /v0/resource/plugins/<pluginID>/.
 	Resources []ResourceRoute
+}
+
+// FrontendRoute declares an exact plugin route under /v1/.
+type FrontendRoute struct {
+	// Method is the HTTP method.
+	Method string
+	// Path is an absolute /v1/ path without wildcards or parameters.
+	Path string
+	// Handler receives the request after ordinary API authentication succeeds.
+	Handler ManagementHandler `json:"-"`
 }
 
 // ManagementRoute describes one plugin-owned Management API route.
@@ -1798,7 +1812,7 @@ type ManagementHandler interface {
 	HandleManagement(context.Context, ManagementRequest) (ManagementResponse, error)
 }
 
-// ManagementRequest describes an authenticated Management API request.
+// ManagementRequest describes a plugin HTTP request after route-specific authentication.
 type ManagementRequest struct {
 	// ManagementAuthenticated is set only by the authenticated host management dispatcher.
 	ManagementAuthenticated bool `json:"ManagementAuthenticated,omitempty"`

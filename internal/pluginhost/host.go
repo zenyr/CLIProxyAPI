@@ -92,6 +92,7 @@ type Host struct {
 	accessProviderKeys         map[string]struct{}
 	commandLineFlags           map[string]commandLineFlagRecord
 	commandLineHits            map[string]struct{}
+	frontendRoutes             map[string]managementRouteRecord
 	managementRoutes           map[string]managementRouteRecord
 	resourceRoutes             map[string]resourceRouteRecord
 	streams                    *streamBridge
@@ -135,6 +136,7 @@ func New() *Host {
 		accessProviderKeys:         make(map[string]struct{}),
 		commandLineFlags:           make(map[string]commandLineFlagRecord),
 		commandLineHits:            make(map[string]struct{}),
+		frontendRoutes:             make(map[string]managementRouteRecord),
 		managementRoutes:           make(map[string]managementRouteRecord),
 		resourceRoutes:             make(map[string]resourceRouteRecord),
 		streams:                    newStreamBridge(),
@@ -247,6 +249,7 @@ func (h *Host) ApplyConfig(ctx context.Context, cfg *config.Config) {
 	if !rc.Enabled {
 		h.detachUnselectedPlugins(ctx, nil)
 		h.mu.Lock()
+		h.frontendRoutes = make(map[string]managementRouteRecord)
 		h.managementRoutes = make(map[string]managementRouteRecord)
 		h.resourceRoutes = make(map[string]resourceRouteRecord)
 		h.rebuildActivePluginMapsLocked(nil)
@@ -261,6 +264,7 @@ func (h *Host) ApplyConfig(ctx context.Context, cfg *config.Config) {
 	if errSelect != nil {
 		log.Warnf("pluginhost: failed to select plugin files: %v", errSelect)
 		h.mu.Lock()
+		h.frontendRoutes = make(map[string]managementRouteRecord)
 		h.managementRoutes = make(map[string]managementRouteRecord)
 		h.resourceRoutes = make(map[string]resourceRouteRecord)
 		h.rebuildActivePluginMapsLocked(nil)
@@ -910,6 +914,7 @@ func (h *Host) ShutdownAllContext(ctx context.Context) {
 	h.executorProviders = make(map[string]struct{})
 	h.commandLineFlags = make(map[string]commandLineFlagRecord)
 	h.commandLineHits = make(map[string]struct{})
+	h.frontendRoutes = make(map[string]managementRouteRecord)
 	h.managementRoutes = make(map[string]managementRouteRecord)
 	h.resourceRoutes = make(map[string]resourceRouteRecord)
 	h.pluginFileVersions = make(map[string]string)
@@ -1047,6 +1052,11 @@ func (h *Host) snapshotWithoutPluginLocked(id string) ([]capabilityRecord, bool)
 }
 
 func (h *Host) removePluginRuntimeStateLocked(id string) {
+	for key, record := range h.frontendRoutes {
+		if record.pluginID == id {
+			delete(h.frontendRoutes, key)
+		}
+	}
 	for key, record := range h.managementRoutes {
 		if record.pluginID == id {
 			delete(h.managementRoutes, key)

@@ -509,6 +509,7 @@ func accessAuthMiddlewareWithRequirement(manager *sdkaccess.Manager, realtimeErr
 	return func(c *gin.Context) {
 		if manager == nil {
 			if required {
+				closeUnconsumedRequestOnAbort(c)
 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "API authentication required"})
 				return
 			}

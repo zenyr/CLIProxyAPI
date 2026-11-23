@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -148,5 +149,34 @@ func TestFrontendNativeWildcardReservations(t *testing.T) {
 	}
 	if frontendRouteReserved("POST", "/v1/models/a", reserved) || frontendRouteReserved("GET", "/v1/other/a", reserved) {
 		t.Fatal("unrelated route was reserved")
+	}
+}
+
+type pausedRequestBody struct {
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (b pausedRequestBody) Read([]byte) (int, error) { close(b.started); <-b.resume; return 0, io.EOF }
+func (b pausedRequestBody) Close() error             { return nil }
+
+func TestFrontendRemovedWhileReadingBodyReturnsNotFound(t *testing.T) {
+	handler := managementHandlerFunc(func(context.Context, pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		t.Error("removed handler called")
+		return pluginapi.ManagementResponse{}, nil
+	})
+	host := newHostWithRecords(capabilityRecord{id: "removed", plugin: pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: frontendPlugin{routes: []pluginapi.FrontendRoute{{Method: "POST", Path: "/v1/removed", Handler: handler}}}}}})
+	host.RegisterManagementRoutes(context.Background(), nil)
+	started, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	req := httptest.NewRequest("POST", "/v1/removed", nil)
+	req.Body = pausedRequestBody{started: started, resume: resume}
+	rec := httptest.NewRecorder()
+	go func() { defer close(done); host.ServeFrontendHTTP(rec, req) }()
+	<-started
+	host.ApplyConfig(context.Background(), &config.Config{})
+	close(resume)
+	<-done
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d, want 404", rec.Code)
 	}
 }

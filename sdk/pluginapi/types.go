@@ -1095,6 +1095,10 @@ type HostAuthGetRequest struct {
 
 // HostAuthGetResponse returns credential JSON resolved by auth index.
 type HostAuthGetResponse struct {
+	// AccessTokenValid reports the host validity check for the returned access token.
+	AccessTokenValid bool `json:"access_token_valid"`
+	// Disabled reports whether the runtime record is disabled.
+	Disabled bool `json:"disabled"`
 	// AuthIndex identifies the credential index.
 	AuthIndex string `json:"auth_index"`
 	// Name is the credential file name or runtime identifier.

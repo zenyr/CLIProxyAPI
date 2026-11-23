@@ -27,10 +27,12 @@ type rpcHostAuthListResponse struct {
 }
 
 type rpcHostAuthGetResponse struct {
-	AuthIndex string          `json:"auth_index"`
-	Name      string          `json:"name,omitempty"`
-	Path      string          `json:"path,omitempty"`
-	JSON      json.RawMessage `json:"json"`
+	AccessTokenValid bool            `json:"access_token_valid"`
+	Disabled         bool            `json:"disabled"`
+	AuthIndex        string          `json:"auth_index"`
+	Name             string          `json:"name,omitempty"`
+	Path             string          `json:"path,omitempty"`
+	JSON             json.RawMessage `json:"json"`
 }
 
 func (h *Host) SetAuthManager(manager *coreauth.Manager) {
@@ -85,12 +87,21 @@ func (h *Host) callHostAuthGet(ctx context.Context, request []byte) ([]byte, err
 	if name == "" {
 		name = strings.TrimSpace(auth.ID)
 	}
+	var metadata map[string]any
+	if err := json.Unmarshal(rawJSON, &metadata); err != nil {
+		return nil, fmt.Errorf("decode credential validity: %w", err)
+	}
+	validation := auth.Clone()
+	validation.Metadata = metadata
+	disabled := auth.Disabled || auth.Status == coreauth.StatusDisabled
 	path := strings.TrimSpace(authAttribute(auth, "path"))
 	return marshalRPCResult(rpcHostAuthGetResponse{
-		AuthIndex: authIndex,
-		Name:      name,
-		Path:      path,
-		JSON:      json.RawMessage(rawJSON),
+		AccessTokenValid: !disabled && validation.HasValidAccessToken(time.Now()),
+		Disabled:         disabled,
+		AuthIndex:        authIndex,
+		Name:             name,
+		Path:             path,
+		JSON:             json.RawMessage(rawJSON),
 	})
 }
 

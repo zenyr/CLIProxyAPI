@@ -134,6 +134,13 @@ func (h *Host) serveRegisteredHTTP(w http.ResponseWriter, r *http.Request, recor
 		Query:                   cloneValues(r.URL.Query()),
 		Body:                    bytes.Clone(body),
 	})
+	if errors.Is(errHandle, errPluginRouteUnavailable) {
+		if !managementAuthenticated {
+			http.NotFound(w, r)
+			return true
+		}
+		errHandle = nil
+	}
 	if errHandle != nil {
 		log.Warnf("pluginhost: management handler %s failed: %v", record.pluginID, errHandle)
 		http.Error(w, "plugin management handler failed", http.StatusBadGateway)

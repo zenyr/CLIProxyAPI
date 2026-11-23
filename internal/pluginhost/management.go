@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -296,9 +297,11 @@ func (h *Host) ServeResourceHTTP(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+var errPluginRouteUnavailable = errors.New("plugin route is no longer available")
+
 func (h *Host) callManagementHandler(ctx context.Context, record managementRouteRecord, req pluginapi.ManagementRequest) (resp pluginapi.ManagementResponse, err error) {
 	if h == nil || record.route.Handler == nil || h.isPluginFused(record.pluginID) || !h.pluginIdentityCurrent(record.pluginID, record.path, record.version) {
-		return pluginapi.ManagementResponse{}, nil
+		return pluginapi.ManagementResponse{}, errPluginRouteUnavailable
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {

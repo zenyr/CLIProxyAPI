@@ -208,3 +208,17 @@ In-process plugins return `FrontendRoutes` from `ManagementRegistrationResponse`
 and set each `FrontendRoute.Handler`. Shared-library plugins must check
 `FrontendBasePath` before registering frontend routes on older hosts. Use
 schema version 6 or later to preserve HTML inside JSON response strings.
+
+Frontend routes require a nonempty authenticated principal even when ordinary
+native API routes allow operation without configured auth providers. Unknown
+frontend paths retain the native 404 behavior. Frontend requests always carry
+`ManagementAuthenticated: false`; management requests retain `true`.
+
+The registration request also advertises `HTTPOperationWait: true`.
+A plugin doing its own network I/O can open `host.http.operation_open`, then
+wait concurrently using `host.http.operation_wait` with the same
+`host_callback_id` and `operation_id`. The wait finishes when the request is
+canceled, the plugin instance is removed, or `host.http.cancel` is called.
+The plugin must cancel and join its wait before returning, and propagate that
+signal into its own network context. Operations remain scoped to one plugin
+instance and request.

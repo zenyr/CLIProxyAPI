@@ -74,3 +74,33 @@ func TestPluginFrontendUsesOrdinaryAPIAuthentication(t *testing.T) {
 		t.Fatalf("oversized request: %d, calls %d", rec.Code, plugin.calls)
 	}
 }
+
+func TestPluginFrontendFailsClosedAndPreservesUnknownRoutes(t *testing.T) {
+	host := pluginhost.New()
+	server := newTestServerWithOptions(t, WithPluginHost(host))
+	plugin := &frontendRouteTestPlugin{}
+	host.RegisterPluginForTest("artifact", pluginapi.Plugin{SchemaVersion: 6, Capabilities: pluginapi.Capabilities{ManagementAPI: plugin}})
+	server.RefreshPluginManagementRoutes()
+	for _, noManager := range []bool{false, true} {
+		if noManager {
+			server.accessManager = nil
+		} else {
+			server.accessManager.SetProviders(nil)
+		}
+		for _, tc := range []struct {
+			method, path string
+			status       int
+		}{
+			{"POST", "/v1/claude/artifacts/fetch", 401}, {"GET", "/v1/claude/artifacts/fetch", 404}, {"POST", "/v1/missing", 404}, {"GET", "/v1/models", 200},
+		} {
+			rec := httptest.NewRecorder()
+			server.engine.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+			if rec.Code != tc.status {
+				t.Fatalf("nil manager=%v %s %s: %d", noManager, tc.method, tc.path, rec.Code)
+			}
+		}
+	}
+	if plugin.calls != 0 {
+		t.Fatal("unauthenticated request reached plugin")
+	}
+}

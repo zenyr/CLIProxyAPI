@@ -1757,6 +1757,8 @@ type ManagementRegistrationRequest struct {
 	BasePath string
 	// FrontendBasePath is the prefix for routes authenticated with ordinary API credentials.
 	FrontendBasePath string
+	// HTTPOperationWait reports support for blocking on request or plugin cancellation.
+	HTTPOperationWait bool
 	// ResourceBasePath is the plugin resource prefix for browser-navigable resources.
 	ResourceBasePath string
 }

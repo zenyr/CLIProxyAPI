@@ -113,10 +113,11 @@ func (h *Host) callManagementRegistrar(ctx context.Context, record capabilityRec
 		}
 	}()
 	return plugin.RegisterManagement(ctx, pluginapi.ManagementRegistrationRequest{
-		Plugin:           record.meta,
-		BasePath:         managementBasePath,
-		FrontendBasePath: frontendBasePath,
-		ResourceBasePath: resourcePluginBasePath + "/" + record.id,
+		Plugin:            record.meta,
+		BasePath:          managementBasePath,
+		FrontendBasePath:  frontendBasePath,
+		HTTPOperationWait: true,
+		ResourceBasePath:  resourcePluginBasePath + "/" + record.id,
 	})
 }
 

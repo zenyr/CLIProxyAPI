@@ -135,6 +135,7 @@ const (
 	MethodHostHTTPDo             = "host.http.do"
 	MethodHostHTTPDoStream       = "host.http.do_stream"
 	MethodHostHTTPOperationOpen  = "host.http.operation_open"
+	MethodHostHTTPOperationWait  = "host.http.operation_wait"
 	MethodHostHTTPCancel         = "host.http.cancel"
 	MethodHostHTTPStreamRead     = "host.http.stream_read"
 	MethodHostHTTPStreamClose    = "host.http.stream_close"

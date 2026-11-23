@@ -22,7 +22,8 @@ func registerFrontendRoutes(routes map[string]managementRouteRecord, reserved ma
 			continue
 		}
 		key := managementRouteKey(method, routePath)
-		if _, exists := reserved[key]; exists {
+		if frontendRouteReserved(method, routePath, reserved) {
+			log.Warnf("pluginhost: plugin %s frontend route %s conflicts with a native route", record.id, key)
 			continue
 		}
 		if _, exists := routes[key]; exists {
@@ -34,6 +35,35 @@ func registerFrontendRoutes(routes map[string]managementRouteRecord, reserved ma
 			route:         pluginapi.ManagementRoute{Method: method, Path: routePath, Handler: item.Handler},
 		}
 	}
+}
+
+func frontendRouteReserved(method, routePath string, reserved map[string]struct{}) bool {
+	for key := range reserved {
+		reservedMethod, pattern, ok := strings.Cut(key, " ")
+		if !ok || method != reservedMethod {
+			continue
+		}
+		expected := strings.Split(pattern, "/")
+		actual := strings.Split(routePath, "/")
+		matched := true
+		for i, segment := range expected {
+			if strings.HasPrefix(segment, "*") {
+				if matched && i < len(actual) {
+					return true
+				}
+				matched = false
+				break
+			}
+			if i >= len(actual) || (!strings.HasPrefix(segment, ":") && segment != actual[i]) {
+				matched = false
+				break
+			}
+		}
+		if matched && len(expected) == len(actual) {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeFrontendRoute(item pluginapi.FrontendRoute) (string, string, bool) {
@@ -48,6 +78,17 @@ func normalizeFrontendRoute(item pluginapi.FrontendRoute) (string, string, bool)
 		return "", "", false
 	}
 	return method, routePath, true
+}
+
+// HasFrontendRoute reports whether an active plugin handles this exact request.
+func (h *Host) HasFrontendRoute(method, path string) bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	record, ok := h.frontendRoutes[managementRouteKey(method, path)]
+	h.mu.Unlock()
+	return ok && record.route.Handler != nil && !h.isPluginFused(record.pluginID)
 }
 
 // ServeFrontendHTTP dispatches an API request after the caller authenticates it.

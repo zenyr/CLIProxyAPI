@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
@@ -105,5 +106,47 @@ func TestFrontendRPCRegistrationAttachesHandler(t *testing.T) {
 	response, err := route.Handler.HandleManagement(context.Background(), pluginapi.ManagementRequest{Method: "POST", Path: route.Path})
 	if err != nil || response.StatusCode != 201 {
 		t.Fatalf("dispatch: %+v %v", response, err)
+	}
+}
+
+func TestFrontendDoesNotInheritManagementAuthentication(t *testing.T) {
+	var observed []bool
+	handler := managementHandlerFunc(func(_ context.Context, req pluginapi.ManagementRequest) (pluginapi.ManagementResponse, error) {
+		observed = append(observed, req.ManagementAuthenticated)
+		return pluginapi.ManagementResponse{}, nil
+	})
+	host := newHostWithRecords(capabilityRecord{id: "both", plugin: pluginapi.Plugin{Capabilities: pluginapi.Capabilities{ManagementAPI: combinedRoutePlugin{handler: handler}}}})
+	host.RegisterManagementRoutes(context.Background(), nil)
+	request := httptest.NewRequest("POST", "/v1/artifact?ManagementAuthenticated=true", strings.NewReader(`{"ManagementAuthenticated":true}`))
+	request.Header.Set("ManagementAuthenticated", "true")
+	host.ServeFrontendHTTP(httptest.NewRecorder(), request)
+	host.ServeManagementHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/v8/management/artifact", nil))
+	if len(observed) != 2 || observed[0] || !observed[1] {
+		t.Fatalf("authentication flags: %v", observed)
+	}
+	host.ApplyConfig(context.Background(), &config.Config{})
+	if host.HasFrontendRoute("POST", "/v1/artifact") {
+		t.Fatal("disabled plugin retained frontend route")
+	}
+}
+
+type combinedRoutePlugin struct{ handler pluginapi.ManagementHandler }
+
+func (p combinedRoutePlugin) RegisterManagement(context.Context, pluginapi.ManagementRegistrationRequest) (pluginapi.ManagementRegistrationResponse, error) {
+	return pluginapi.ManagementRegistrationResponse{
+		FrontendRoutes: []pluginapi.FrontendRoute{{Method: "POST", Path: "/v1/artifact", Handler: p.handler}},
+		Routes:         []pluginapi.ManagementRoute{{Method: "POST", Path: "/v8/management/artifact", Handler: p.handler}},
+	}, nil
+}
+
+func TestFrontendNativeWildcardReservations(t *testing.T) {
+	reserved := map[string]struct{}{"GET /v1/models/*model": {}, "GET /v1/videos/:request_id": {}}
+	for _, path := range []string{"/v1/models/a", "/v1/models/a/b", "/v1/videos/id"} {
+		if !frontendRouteReserved("GET", path, reserved) {
+			t.Errorf("native route did not reserve %s", path)
+		}
+	}
+	if frontendRouteReserved("POST", "/v1/models/a", reserved) || frontendRouteReserved("GET", "/v1/other/a", reserved) {
+		t.Fatal("unrelated route was reserved")
 	}
 }

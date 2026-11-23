@@ -159,6 +159,8 @@ func (h *Host) callFromPlugin(ctx context.Context, method string, request []byte
 		return h.callHostHTTPDoStream(ctx, request)
 	case pluginabi.MethodHostHTTPOperationOpen:
 		return h.callHostHTTPOperationOpen(ctx, request)
+	case pluginabi.MethodHostHTTPOperationWait:
+		return h.callHostHTTPOperationWait(ctx, request)
 	case pluginabi.MethodHostHTTPCancel:
 		return h.callHostHTTPCancel(ctx, request)
 	case pluginabi.MethodHostHTTPStreamRead:

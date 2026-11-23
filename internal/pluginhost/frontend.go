@@ -14,6 +14,8 @@ import (
 
 const frontendBasePath = "/v1"
 
+func frontendRouteKey(method, path string) string { return method + " " + path }
+
 func registerFrontendRoutes(routes map[string]managementRouteRecord, reserved map[string]struct{}, record capabilityRecord, items []pluginapi.FrontendRoute, snapshot *Snapshot) {
 	for _, item := range items {
 		method, routePath, ok := normalizeFrontendRoute(item)
@@ -21,7 +23,7 @@ func registerFrontendRoutes(routes map[string]managementRouteRecord, reserved ma
 			log.Warnf("pluginhost: plugin %s declared an invalid frontend route", record.id)
 			continue
 		}
-		key := managementRouteKey(method, routePath)
+		key := frontendRouteKey(method, routePath)
 		if frontendRouteReserved(method, routePath, reserved) {
 			log.Warnf("pluginhost: plugin %s frontend route %s conflicts with a native route", record.id, key)
 			continue
@@ -88,7 +90,7 @@ func (h *Host) HasFrontendRoute(method, path string) bool {
 		return false
 	}
 	h.mu.Lock()
-	record, ok := h.frontendRoutes[managementRouteKey(method, path)]
+	record, ok := h.frontendRoutes[frontendRouteKey(method, path)]
 	h.mu.Unlock()
 	return ok && record.route.Handler != nil && !h.isPluginFused(record.pluginID)
 }
@@ -98,7 +100,7 @@ func (h *Host) ServeFrontendHTTP(w http.ResponseWriter, r *http.Request) bool {
 	if h == nil || w == nil || r == nil || r.URL == nil {
 		return false
 	}
-	key := managementRouteKey(r.Method, r.URL.Path)
+	key := frontendRouteKey(r.Method, r.URL.Path)
 	h.mu.Lock()
 	record, ok := h.frontendRoutes[key]
 	h.mu.Unlock()
@@ -130,7 +132,7 @@ func (h *Host) serveRegisteredHTTP(w http.ResponseWriter, r *http.Request, recor
 	// Revalidate the current route before dispatch after reading the request body.
 	if !managementAuthenticated {
 		h.mu.Lock()
-		current, exists := h.frontendRoutes[managementRouteKey(r.Method, r.URL.Path)]
+		current, exists := h.frontendRoutes[frontendRouteKey(r.Method, r.URL.Path)]
 		admitted := exists && current.generation == record.generation && current.owner == record.owner && (record.owner == nil || h.loaded[record.pluginID] == record.owner)
 		h.mu.Unlock()
 		if !admitted {

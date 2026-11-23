@@ -763,8 +763,11 @@ func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth, includeUnavailable ..
 		Failed:         auth.Failed,
 		RecentRequests: hostRecentRequests(auth),
 	}
-	if keepUnavailable && path == "" {
-		entry.Unavailable = true
+	if keepUnavailable {
+		entry.Unavailable = auth.Unavailable && auth.NextRetryAfter.After(time.Now())
+		if path == "" {
+			entry.Unavailable = true
+		}
 	}
 	if email := authEmail(auth); email != "" {
 		entry.Email = email

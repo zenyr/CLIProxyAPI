@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/MoeForge/moego/json"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
@@ -167,5 +168,23 @@ func TestPathlessCredentialIsUnavailableForArtifactSelection(t *testing.T) {
 	entry := host.buildHostAuthFileEntry(&coreauth.Auth{ID: "config-key", Provider: "claude", Status: coreauth.StatusActive}, true)
 	if entry == nil || !entry.Unavailable {
 		t.Fatal("pathless credential appeared available")
+	}
+}
+
+func TestArtifactAvailabilityClearsElapsedCooldown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credential.json")
+	if err := os.WriteFile(path, []byte(`{"type":"claude"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	auth := &coreauth.Auth{ID: "credential.json", Provider: "claude", Status: coreauth.StatusActive, Unavailable: true, NextRetryAfter: time.Unix(1, 0), Attributes: map[string]string{"path": path}}
+	host := New()
+	current := host.buildHostAuthFileEntry(auth, true)
+	legacy := host.buildHostAuthFileEntry(auth)
+	if current == nil || current.Unavailable || legacy == nil || !legacy.Unavailable {
+		t.Fatal("elapsed availability or legacy behavior incorrect")
+	}
+	auth.NextRetryAfter = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+	if !host.buildHostAuthFileEntry(auth, true).Unavailable {
+		t.Fatal("active cooldown ignored")
 	}
 }

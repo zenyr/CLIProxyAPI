@@ -91,7 +91,7 @@ func TestPluginFrontendFailsClosedAndPreservesUnknownRoutes(t *testing.T) {
 			method, path string
 			status       int
 		}{
-			{"POST", "/v1/claude/artifacts/fetch", 401}, {"GET", "/v1/claude/artifacts/fetch", 404}, {"POST", "/v1/missing", 404}, {"GET", "/v1/models", 200},
+			{"POST", "/v1/claude/artifacts/fetch", 401}, {"GET", "/v1/claude/artifacts/fetch", 404}, {"POST", "/v1/missing", 404}, {"POST", "/v1/claude/artifacts/fetch%20", 404}, {"post", "/v1/claude/artifacts/fetch", 404}, {"GET", "/v1/models", 200},
 		} {
 			rec := httptest.NewRecorder()
 			server.engine.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))

@@ -127,7 +127,7 @@ func (h *Host) serveRegisteredHTTP(w http.ResponseWriter, r *http.Request, recor
 		}
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	// Admit the request against the current route generation after reading its body.
+	// Revalidate the current route before dispatch after reading the request body.
 	if !managementAuthenticated {
 		h.mu.Lock()
 		current, exists := h.frontendRoutes[managementRouteKey(r.Method, r.URL.Path)]

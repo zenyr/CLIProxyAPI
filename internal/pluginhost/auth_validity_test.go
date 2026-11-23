@@ -161,3 +161,11 @@ func TestHostCanonicalProviderMatchesFileNormalization(t *testing.T) {
 		t.Fatal("provider normalization differed from file loader")
 	}
 }
+
+func TestPathlessCredentialIsUnavailableForArtifactSelection(t *testing.T) {
+	host := New()
+	entry := host.buildHostAuthFileEntry(&coreauth.Auth{ID: "config-key", Provider: "claude", Status: coreauth.StatusActive}, true)
+	if entry == nil || !entry.Unavailable {
+		t.Fatal("pathless credential appeared available")
+	}
+}

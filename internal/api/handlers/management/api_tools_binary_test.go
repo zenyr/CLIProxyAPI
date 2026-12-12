@@ -2,6 +2,7 @@ package management
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/MoeForge/moego/base64"
 	"github.com/MoeForge/moego/json"
 	"github.com/gin-gonic/gin"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 )
 
@@ -85,5 +87,37 @@ func TestAPICallLegacyIgnoresResponseEncoding(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAPICallClientCancelReturnsClientClosed(t *testing.T) {
+	received := make(chan struct{})
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(received)
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer upstream.Close()
+	defer close(release)
+	h := &Handler{cfg: &config.Config{}}
+	router := gin.New()
+	router.POST("/", h.APICall)
+	ctx, cancel := context.WithCancel(context.Background())
+	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"method":"GET","url":"`+upstream.URL+`"}`)).WithContext(ctx)
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		router.ServeHTTP(recorder, request)
+		close(done)
+	}()
+	<-received
+	cancel()
+	<-done
+	if recorder.Code != clienterror.StatusClientClosedRequest {
+		t.Fatalf("status = %d, want %d", recorder.Code, clienterror.StatusClientClosedRequest)
 	}
 }

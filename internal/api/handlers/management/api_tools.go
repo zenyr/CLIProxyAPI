@@ -227,6 +227,10 @@ func (h *Handler) APICall(c *gin.Context) {
 	resp, errDo := httpClient.Do(req)
 	if errDo != nil {
 		log.WithError(errDo).Debug("management APICall request failed")
+		if apiCallClientClosed(c) {
+			c.AbortWithStatus(clienterror.StatusClientClosedRequest)
+			return
+		}
 		c.JSON(http.StatusBadGateway, gin.H{"error": "request failed"})
 		return
 	}
@@ -238,11 +242,21 @@ func (h *Handler) APICall(c *gin.Context) {
 
 	respBody, errReadAll := io.ReadAll(resp.Body)
 	if errReadAll != nil {
+		if apiCallClientClosed(c) {
+			c.AbortWithStatus(clienterror.StatusClientClosedRequest)
+			return
+		}
 		c.JSON(http.StatusBadGateway, gin.H{"error": "failed to read response"})
 		return
 	}
 
 	c.JSON(http.StatusOK, encodeAPICallResponse(resp.StatusCode, resp.Header, respBody, responseEncoding))
+}
+
+// apiCallClientClosed reports whether the caller aborted the request, so the
+// failure is not an upstream (502) error.
+func apiCallClientClosed(c *gin.Context) bool {
+	return errors.Is(c.Request.Context().Err(), context.Canceled)
 }
 
 func apiCallResponseEncoding(c *gin.Context, body apiCallRequest) (string, bool) {

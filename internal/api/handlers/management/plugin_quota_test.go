@@ -2,6 +2,7 @@ package management
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/pluginhost"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
@@ -305,6 +307,63 @@ func TestPluginSpecificQuotaEndpoints(t *testing.T) {
 	h.ResetPluginQuota(ctxDel)
 	if recDel.Code != http.StatusOK {
 		t.Fatalf("expected DELETE status 200, got %d: %s", recDel.Code, recDel.Body.String())
+	}
+}
+
+func TestPluginSpecificQuotaFetchErrorStatus(t *testing.T) {
+	manager := coreauth.NewManager(nil, nil, nil)
+	auth := &coreauth.Auth{ID: "quota-auth", Provider: "codex"}
+	authIndex := auth.EnsureIndex()
+	if _, errRegister := manager.Register(context.Background(), auth); errRegister != nil {
+		t.Fatalf("failed to register auth: %v", errRegister)
+	}
+
+	for _, tt := range []struct {
+		rpcCode string
+		code    string
+		status  int
+	}{
+		{"quota_request_invalid", "quota_request_invalid", http.StatusBadRequest},
+		{"quota_pending", "quota_pending", http.StatusServiceUnavailable},
+		{"quota_stale", "quota_stale", http.StatusServiceUnavailable},
+		{"quota_unknown", "quota_unknown", http.StatusServiceUnavailable},
+		{"upstream_quota_error", "quota_fetch_failed", http.StatusBadGateway},
+	} {
+		t.Run(tt.rpcCode, func(t *testing.T) {
+			provider := &mockQuotaProvider{identifier: "codex", fetchFn: func(context.Context, pluginapi.QuotaFetchRequest) (pluginapi.QuotaFetchResponse, error) {
+				err := &pluginabi.Error{Code: tt.rpcCode, Message: "provider detail"}
+				return pluginapi.QuotaFetchResponse{}, fmt.Errorf("quota: %w", err)
+			}}
+			host := pluginhost.New()
+			host.RegisterPluginForTest("test-quota", pluginapi.Plugin{Capabilities: pluginapi.Capabilities{QuotaProvider: provider}})
+			h := NewHandlerWithoutConfigFilePath(&config.Config{AuthDir: t.TempDir()}, manager)
+			h.SetPluginHost(host)
+
+			engine := gin.New()
+			v8 := engine.Group("/v8/management", func(c *gin.Context) { c.Set(ConfigV8ContextKey, true) })
+			v8.GET("/plugins/:id/quota", h.GetPluginQuota)
+			v8.POST("/plugins/:id/quota", h.FetchPluginQuota)
+			engine.GET("/v0/management/plugins/:id/quota", h.GetPluginQuota)
+			for _, req := range []*http.Request{
+				httptest.NewRequest(http.MethodGet, "/v8/management/plugins/test-quota/quota?auth_index="+authIndex, nil),
+				httptest.NewRequest(http.MethodPost, "/v8/management/plugins/test-quota/quota", strings.NewReader(`{"auth_index":"`+authIndex+`"}`)),
+				httptest.NewRequest(http.MethodGet, "/v0/management/plugins/test-quota/quota?auth_index="+authIndex, nil),
+			} {
+				status, code := tt.status, tt.code
+				if strings.HasPrefix(req.URL.Path, "/v0/") {
+					status, code = http.StatusBadGateway, ""
+				}
+				rec := httptest.NewRecorder()
+				engine.ServeHTTP(rec, req)
+				var body map[string]string
+				if errDecode := json.Unmarshal(rec.Body.Bytes(), &body); errDecode != nil {
+					t.Fatal(errDecode)
+				}
+				if rec.Code != status || body["code"] != code {
+					t.Errorf("%s %s: got %d %q, want %d %q", req.Method, req.URL.Path, rec.Code, body["code"], status, code)
+				}
+			}
+		})
 	}
 }
 

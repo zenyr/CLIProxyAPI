@@ -1,6 +1,7 @@
 package management
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -293,10 +294,30 @@ func (h *Handler) fetchQuotaForPlugin(c *gin.Context, pluginID, authIndex string
 		return
 	}
 	if errFetch != nil {
+		if c.GetBool(ConfigV8ContextKey) {
+			writePluginQuotaFetchError(c, pluginID, errFetch)
+			return
+		}
 		c.JSON(http.StatusBadGateway, gin.H{"error": fmt.Sprintf("failed to fetch quota: %v", errFetch)})
 		return
 	}
 	c.JSON(http.StatusOK, quotaResp)
+}
+
+func writePluginQuotaFetchError(c *gin.Context, pluginID string, err error) {
+	status := http.StatusBadGateway
+	code := "quota_fetch_failed"
+	var coded interface{ ErrorCode() string }
+	if errors.As(err, &coded) {
+		switch rpcCode := coded.ErrorCode(); rpcCode {
+		case "quota_request_invalid":
+			status, code = http.StatusBadRequest, rpcCode
+		case "quota_pending", "quota_stale", "quota_unknown":
+			status, code = http.StatusServiceUnavailable, rpcCode
+		}
+	}
+	log.WithFields(log.Fields{"plugin": pluginID, "code": code, "status": status}).Debug("plugin quota fetch failed")
+	c.JSON(status, gin.H{"error": fmt.Sprintf("failed to fetch quota: %v", err), "code": code})
 }
 
 // ResetPluginQuota handles DELETE /v0/management/plugins/:id/quota and POST /v0/management/plugins/:id/quota/reset

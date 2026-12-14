@@ -48,6 +48,7 @@ const (
 	defaultCodexOriginator       = "codex_cli_rs"
 	accessTokenRefreshLeeway     = 30 * time.Second
 	baselineModelSlug            = "gpt-5.5"
+	baselineModelDisplayName     = "GPT-5.5"
 	baselineModelVisibility      = "list"
 	baselineMinimalClientVersion = "0.124.0"
 	baselinePriorityServiceTier  = "priority"
@@ -363,6 +364,8 @@ func ensureBaselineModel(raw []byte) ([]byte, int, error) {
 			path  string
 			value any
 		}{
+			// The clone must not keep the template's name, or clients list two entries with one label.
+			{path: "display_name", value: baselineModelDisplayName},
 			{path: "minimal_client_version", value: baselineMinimalClientVersion},
 			{path: "tool_mode", value: "direct"},
 			{path: "use_responses_lite", value: false},

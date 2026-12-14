@@ -53,7 +53,7 @@ func TestCountModels(t *testing.T) {
 
 func TestEnsureBaselineModel(t *testing.T) {
 	t.Run("clones first model as gpt-5.5 when missing", func(t *testing.T) {
-		raw := []byte(`{"models":[{"slug":"gpt-6.1-sol","display_name":"GPT-6.1-Sol","visibility":"list","tool_mode":"code_mode_only","use_responses_lite":true,"supports_reasoning_effort_updates":true},{"slug":"gpt-5.6-sol","visibility":"list"}]}`)
+		raw := []byte(`{"models":[{"slug":"gpt-6.1-sol","display_name":"GPT-6.1-Sol","description":"GPT-6.1-Sol","visibility":"list","tool_mode":"code_mode_only","use_responses_lite":true,"supports_reasoning_effort_updates":true},{"slug":"gpt-5.6-sol","visibility":"list"}]}`)
 		out, count, errEnsure := ensureBaselineModel(raw)
 		if errEnsure != nil {
 			t.Fatalf("ensureBaselineModel: %v", errEnsure)
@@ -70,8 +70,14 @@ func TestEnsureBaselineModel(t *testing.T) {
 		if got := ojson.GetBytesNoCopy(out, "models.2.slug").String(); got != "gpt-5.5" {
 			t.Fatalf("models[2].slug = %q, want gpt-5.5", got)
 		}
-		if got := ojson.GetBytesNoCopy(out, "models.2.display_name").String(); got != "GPT-6.1-Sol" {
-			t.Fatalf("models[2].display_name = %q, want GPT-6.1-Sol", got)
+		if got := ojson.GetBytesNoCopy(out, "models.2.description").String(); got != "GPT-6.1-Sol" {
+			t.Fatalf("models[2].description = %q, want GPT-6.1-Sol", got)
+		}
+		if got := ojson.GetBytesNoCopy(out, "models.2.display_name").String(); got != "GPT-5.5" {
+			t.Fatalf("models[2].display_name = %q, want GPT-5.5", got)
+		}
+		if got := ojson.GetBytesNoCopy(out, "models.0.display_name").String(); got != "GPT-6.1-Sol" {
+			t.Fatalf("models[0].display_name = %q, want GPT-6.1-Sol", got)
 		}
 		if got := ojson.GetBytesNoCopy(out, "models.2.visibility").String(); got != "list" {
 			t.Fatalf("models[2].visibility = %q, want list", got)
@@ -145,9 +151,9 @@ func TestEnsureBaselineModel(t *testing.T) {
 
 	t.Run("skips hidden non-API first model and clones first visible API-supported model as gpt-5.5", func(t *testing.T) {
 		raw := []byte(`{"models":[
-			{"slug":"gpt-6-chat-thinking","display_name":"GPT-6 Chat Thinking","visibility":"hide","supported_in_api":false,"minimal_client_version":"0.144.0","service_tiers":[]},
-			{"slug":"gpt-reserve","display_name":"GPT-Reserve","visibility":"hide","supported_in_api":true,"minimal_client_version":"0.144.0","service_tiers":[{"id":"priority"}]},
-			{"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list","supported_in_api":true,"minimal_client_version":"0.166.0","service_tiers":[{"id":"priority"},{"id":"ultrafast"}],"tool_mode":"code_mode_only","use_responses_lite":true,"supports_reasoning_effort_updates":true}
+			{"slug":"gpt-6-chat-thinking","display_name":"GPT-6 Chat Thinking","description":"GPT-6 Chat Thinking","visibility":"hide","supported_in_api":false,"minimal_client_version":"0.144.0","service_tiers":[]},
+			{"slug":"gpt-reserve","display_name":"GPT-Reserve","description":"GPT-Reserve","visibility":"hide","supported_in_api":true,"minimal_client_version":"0.144.0","service_tiers":[{"id":"priority"}]},
+			{"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","description":"GPT-6.2-Sol","visibility":"list","supported_in_api":true,"minimal_client_version":"0.166.0","service_tiers":[{"id":"priority"},{"id":"ultrafast"}],"tool_mode":"code_mode_only","use_responses_lite":true,"supports_reasoning_effort_updates":true}
 		]}`)
 		out, count, errEnsure := ensureBaselineModel(raw)
 		if errEnsure != nil {
@@ -159,8 +165,8 @@ func TestEnsureBaselineModel(t *testing.T) {
 		if got := ojson.GetBytesNoCopy(out, "models.3.slug").String(); got != "gpt-5.5" {
 			t.Fatalf("models[3].slug = %q, want gpt-5.5", got)
 		}
-		if got := ojson.GetBytesNoCopy(out, "models.3.display_name").String(); got != "GPT-6.2-Sol" {
-			t.Fatalf("models[3].display_name = %q, want GPT-6.2-Sol", got)
+		if got := ojson.GetBytesNoCopy(out, "models.3.description").String(); got != "GPT-6.2-Sol" {
+			t.Fatalf("models[3].description = %q, want GPT-6.2-Sol", got)
 		}
 		if got := ojson.GetBytesNoCopy(out, "models.3.supported_in_api"); got.Type != ojson.True {
 			t.Fatalf("models[3].supported_in_api = %v (%s), want true", got.Value(), got.Type)
@@ -190,8 +196,8 @@ func TestEnsureBaselineModel(t *testing.T) {
 
 	t.Run("prefers visible API-supported model with priority service tier when earlier candidate lacks it", func(t *testing.T) {
 		raw := []byte(`{"models":[
-			{"slug":"gpt-6.2-plain","display_name":"GPT-6.2-Plain","visibility":"list","supported_in_api":true,"minimal_client_version":"0.166.0","service_tiers":[]},
-			{"slug":"gpt-6.2-fast","display_name":"GPT-6.2-Fast","visibility":"list","supported_in_api":true,"minimal_client_version":"0.166.0","service_tiers":[{"id":"priority"}]}
+			{"slug":"gpt-6.2-plain","display_name":"GPT-6.2-Plain","description":"GPT-6.2-Plain","visibility":"list","supported_in_api":true,"minimal_client_version":"0.166.0","service_tiers":[]},
+			{"slug":"gpt-6.2-fast","display_name":"GPT-6.2-Fast","description":"GPT-6.2-Fast","visibility":"list","supported_in_api":true,"minimal_client_version":"0.166.0","service_tiers":[{"id":"priority"}]}
 		]}`)
 		out, count, errEnsure := ensureBaselineModel(raw)
 		if errEnsure != nil {
@@ -200,8 +206,8 @@ func TestEnsureBaselineModel(t *testing.T) {
 		if count != 3 {
 			t.Fatalf("count = %d, want 3", count)
 		}
-		if got := ojson.GetBytesNoCopy(out, "models.2.display_name").String(); got != "GPT-6.2-Fast" {
-			t.Fatalf("models[2].display_name = %q, want GPT-6.2-Fast", got)
+		if got := ojson.GetBytesNoCopy(out, "models.2.description").String(); got != "GPT-6.2-Fast" {
+			t.Fatalf("models[2].description = %q, want GPT-6.2-Fast", got)
 		}
 		if got := ojson.GetBytesNoCopy(out, "models.2.service_tiers.0.id").String(); got != "priority" {
 			t.Fatalf("models[2].service_tiers[0].id = %q, want priority", got)
@@ -213,8 +219,8 @@ func TestEnsureBaselineModel(t *testing.T) {
 
 	t.Run("falls back to first visible API-supported model when no candidate has priority service tier", func(t *testing.T) {
 		raw := []byte(`{"models":[
-			{"slug":"gpt-hidden-exp","display_name":"Hidden Exp","visibility":"hide","supported_in_api":false,"service_tiers":[]},
-			{"slug":"gpt-6.2-plain","display_name":"GPT-6.2-Plain","visibility":"list","supported_in_api":true,"service_tiers":[]}
+			{"slug":"gpt-hidden-exp","display_name":"Hidden Exp","description":"Hidden Exp","visibility":"hide","supported_in_api":false,"service_tiers":[]},
+			{"slug":"gpt-6.2-plain","display_name":"GPT-6.2-Plain","description":"GPT-6.2-Plain","visibility":"list","supported_in_api":true,"service_tiers":[]}
 		]}`)
 		out, count, errEnsure := ensureBaselineModel(raw)
 		if errEnsure != nil {
@@ -223,15 +229,15 @@ func TestEnsureBaselineModel(t *testing.T) {
 		if count != 3 {
 			t.Fatalf("count = %d, want 3", count)
 		}
-		if got := ojson.GetBytesNoCopy(out, "models.2.display_name").String(); got != "GPT-6.2-Plain" {
-			t.Fatalf("models[2].display_name = %q, want GPT-6.2-Plain", got)
+		if got := ojson.GetBytesNoCopy(out, "models.2.description").String(); got != "GPT-6.2-Plain" {
+			t.Fatalf("models[2].description = %q, want GPT-6.2-Plain", got)
 		}
 	})
 
 	t.Run("falls back to first visible model when supported_in_api is omitted", func(t *testing.T) {
 		raw := []byte(`{"models":[
-			{"slug":"gpt-hidden","display_name":"Hidden","visibility":"hide"},
-			{"slug":"gpt-visible","display_name":"Visible","visibility":"list"}
+			{"slug":"gpt-hidden","display_name":"Hidden","description":"Hidden","visibility":"hide"},
+			{"slug":"gpt-visible","display_name":"Visible","description":"Visible","visibility":"list"}
 		]}`)
 		out, count, errEnsure := ensureBaselineModel(raw)
 		if errEnsure != nil {
@@ -240,15 +246,15 @@ func TestEnsureBaselineModel(t *testing.T) {
 		if count != 3 {
 			t.Fatalf("count = %d, want 3", count)
 		}
-		if got := ojson.GetBytesNoCopy(out, "models.2.display_name").String(); got != "Visible" {
-			t.Fatalf("models[2].display_name = %q, want Visible", got)
+		if got := ojson.GetBytesNoCopy(out, "models.2.description").String(); got != "Visible" {
+			t.Fatalf("models[2].description = %q, want Visible", got)
 		}
 	})
 
 	t.Run("falls back to first API-supported model when all models are hidden", func(t *testing.T) {
 		raw := []byte(`{"models":[
-			{"slug":"gpt-hidden-exp","display_name":"Hidden Exp","visibility":"hide","supported_in_api":false},
-			{"slug":"gpt-hidden-api","display_name":"Hidden API","visibility":"hide","supported_in_api":true}
+			{"slug":"gpt-hidden-exp","display_name":"Hidden Exp","description":"Hidden Exp","visibility":"hide","supported_in_api":false},
+			{"slug":"gpt-hidden-api","display_name":"Hidden API","description":"Hidden API","visibility":"hide","supported_in_api":true}
 		]}`)
 		out, count, errEnsure := ensureBaselineModel(raw)
 		if errEnsure != nil {
@@ -257,8 +263,8 @@ func TestEnsureBaselineModel(t *testing.T) {
 		if count != 3 {
 			t.Fatalf("count = %d, want 3", count)
 		}
-		if got := ojson.GetBytesNoCopy(out, "models.2.display_name").String(); got != "Hidden API" {
-			t.Fatalf("models[2].display_name = %q, want Hidden API", got)
+		if got := ojson.GetBytesNoCopy(out, "models.2.description").String(); got != "Hidden API" {
+			t.Fatalf("models[2].description = %q, want Hidden API", got)
 		}
 		if got := ojson.GetBytesNoCopy(out, "models.2.visibility").String(); got != "list" {
 			t.Fatalf("models[2].visibility = %q, want list", got)
@@ -267,7 +273,7 @@ func TestEnsureBaselineModel(t *testing.T) {
 
 	t.Run("strips unsupported input modalities when cloning baseline model", func(t *testing.T) {
 		raw := []byte(`{"models":[
-			{"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","visibility":"list","supported_in_api":true,"service_tiers":[{"id":"priority"}],"input_modalities":["text","image","audio"],"supports_image_detail_original":true}
+			{"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","description":"GPT-6.3-Astra","visibility":"list","supported_in_api":true,"service_tiers":[{"id":"priority"}],"input_modalities":["text","image","audio"],"supports_image_detail_original":true}
 		]}`)
 		out, count, errEnsure := ensureBaselineModel(raw)
 		if errEnsure != nil {

@@ -597,6 +597,18 @@ func modelAliasChannel(auth *Auth) string {
 	}
 	provider := strings.ToLower(strings.TrimSpace(auth.Provider))
 	authKind := auth.AuthKind()
+	return OAuthModelAliasChannelForAuth(provider, authKind, auth.Attributes)
+}
+
+// OAuthModelAliasChannelForAuth resolves the alias channel like
+// OAuthModelAliasChannel, but keeps plugin-owned API-key credentials on their
+// provider channel. Plugin providers own their key material, so config aliases
+// under oauth.model-alias.<provider> still apply to them.
+func OAuthModelAliasChannelForAuth(provider, authKind string, attributes map[string]string) string {
+	if strings.EqualFold(strings.TrimSpace(attributes[AttributePluginOwned]), "true") &&
+		normalizeOAuthModelAliasAuthKind(authKind) == AuthKindAPIKey {
+		authKind = ""
+	}
 	return OAuthModelAliasChannel(provider, authKind)
 }
 

@@ -1093,7 +1093,7 @@ func applyOAuthModelAliasForAuth(cfg *config.Config, provider, authKind string, 
 	if len(models) == 0 {
 		return models
 	}
-	channel := coreauth.OAuthModelAliasChannel(provider, authKind)
+	channel := coreauth.OAuthModelAliasChannelForAuth(provider, authKind, attributes)
 	if channel == "" {
 		return models
 	}

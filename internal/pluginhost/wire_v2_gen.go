@@ -192,6 +192,7 @@ func binaryFields(value any, visit func(string, any)) bool {
 		visit("unavailable", &x.Unavailable)
 	case *pluginapi.HostAuthGetRuntimeResponse:
 		visit("auth", &x.Auth)
+		visit("quota_observation", &x.QuotaObservation)
 	case *pluginapi.HostAuthModelsRequest:
 		visit("auth_index", &x.AuthIndex)
 	case *pluginapi.HostAuthModelsResponse:
@@ -245,6 +246,8 @@ func binaryFields(value any, visit func(string, any)) bool {
 	case *pluginapi.ManagementRegistrationRequest:
 		visit("Plugin", &x.Plugin)
 		visit("BasePath", &x.BasePath)
+		visit("FrontendBasePath", &x.FrontendBasePath)
+		visit("HTTPOperationWait", &x.HTTPOperationWait)
 		visit("ResourceBasePath", &x.ResourceBasePath)
 	case *pluginapi.ManagementResponse:
 		visit("StatusCode", &x.StatusCode)
@@ -619,9 +622,11 @@ func binaryFields(value any, visit func(string, any)) bool {
 		visit("schema_version", &x.SchemaVersion)
 		visit("multi_auth_providers", &x.MultiAuthProviders)
 	case *rpcManagementRegistrationResponse:
+		visit("frontend_routes", &x.FrontendRoutes)
 		visit("routes", &x.Routes)
 		visit("resources", &x.Resources)
 	case *rpcManagementRequest:
+		visit("ManagementAuthenticated", &x.ManagementAuthenticated)
 		visit("Method", &x.Method)
 		visit("Path", &x.Path)
 		visit("Headers", &x.Headers)

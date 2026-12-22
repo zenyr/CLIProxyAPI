@@ -837,9 +837,22 @@ func buildConfigModels[T modelEntry](models []T, ownedBy, modelType, metadataCha
 		if resolved := modelconfig.ResolveModelInfo(name, modelType, model.GetThinking()); resolved.Thinking != nil {
 			info.Thinking = resolved.Thinking
 		}
-		if staticInfo := registry.LookupStaticModelInfoByChannel(name, metadataChannel); staticInfo != nil {
+		lookupName := strings.TrimSpace(thinking.ParseSuffix(name).ModelName)
+		if lookupName == "" {
+			lookupName = name
+		}
+		if staticInfo := registry.LookupStaticModelInfoByChannel(lookupName, metadataChannel); staticInfo != nil {
 			info.SupportsDecisions = staticInfo.SupportsDecisions
 			info.NativeCapabilities = cloneModelInfoForCatalogRoute(staticInfo).NativeCapabilities
+			if len(info.SupportedInputModalities) == 0 && len(staticInfo.SupportedInputModalities) > 0 {
+				info.SupportedInputModalities = append([]string(nil), staticInfo.SupportedInputModalities...)
+			}
+			if len(info.SupportedOutputModalities) == 0 && len(staticInfo.SupportedOutputModalities) > 0 {
+				info.SupportedOutputModalities = append([]string(nil), staticInfo.SupportedOutputModalities...)
+			}
+			if len(info.SupportedGenerationMethods) == 0 && len(staticInfo.SupportedGenerationMethods) > 0 {
+				info.SupportedGenerationMethods = append([]string(nil), staticInfo.SupportedGenerationMethods...)
+			}
 		}
 		out = append(out, info)
 	}
@@ -1093,7 +1106,7 @@ func applyOAuthModelAliasForAuth(cfg *config.Config, provider, authKind string, 
 	if len(models) == 0 {
 		return models
 	}
-	channel := coreauth.OAuthModelAliasChannel(provider, authKind)
+	channel := coreauth.OAuthModelAliasChannelForAuth(provider, authKind, attributes)
 	if channel == "" {
 		return models
 	}

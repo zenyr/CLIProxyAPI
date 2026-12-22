@@ -645,3 +645,19 @@ func TestSetOAuthModelAliasesAttribute_ClearsStaleAttributeOnEmpty(t *testing.T)
 		t.Fatalf("expected nil Attributes to remain nil, got %#v", emptyAuth.Attributes)
 	}
 }
+
+func TestOAuthModelAliasChannelForAuth_PluginOwnedAPIKey(t *testing.T) {
+	t.Parallel()
+
+	pluginAttrs := map[string]string{AttributePluginOwned: "true", AttributeAPIKey: "sk-test"}
+	if got := OAuthModelAliasChannelForAuth("opencode-go", AuthKindAPIKey, pluginAttrs); got != "opencode-go" {
+		t.Fatalf("plugin-owned API key channel = %q, want opencode-go", got)
+	}
+	if got := OAuthModelAliasChannelForAuth("opencode-go", AuthKindAPIKey, map[string]string{AttributeAPIKey: "sk-test"}); got != "" {
+		t.Fatalf("non-plugin API key channel = %q, want empty", got)
+	}
+	auth := &Auth{Provider: "opencode-go", Attributes: pluginAttrs}
+	if got := modelAliasChannel(auth); got != "opencode-go" {
+		t.Fatalf("modelAliasChannel = %q, want opencode-go", got)
+	}
+}
